@@ -1,0 +1,127 @@
+/* The "how it works" explainer. Everything is scoped under .how so the
+   page can sit inside the site without touching the studio's styles; the
+   neutrals and the ink blue are the site's own tokens. */
+.how{--bg:var(--background);--card:var(--card);--ink:var(--foreground);--mute:var(--muted-foreground);--pen:var(--primary);--line:var(--border);--soft:var(--muted);
+--red:#c8371f;--deep:#1c2748;--dink:#eef0f6;--dmute:#aab3cc;--dline:#ffffff26;--cold:#8fb0ff;--hot:#ff8a6b;
+--serif:'Fraunces Variable',Georgia,serif;--sans:'Geist Variable',system-ui,sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+background:var(--bg);color:var(--ink);font:16.5px/1.6 var(--sans);overflow-x:clip}
+.dark .how{--red:#f2785c;--deep:#0f1529}
+.how,.how *{box-sizing:border-box;min-width:0}
+.how h1,.how h2,.how h3{font-family:var(--serif);font-weight:600;line-height:1.05;margin:0 0 .5em;letter-spacing:-.01em}
+.how h1{font-size:clamp(34px,5vw,52px)}
+.how h2{font-size:clamp(28px,3.4vw,38px)}
+.how h3{font-size:19px;line-height:1.2}
+.how p{margin:0 0 1em;max-width:66ch}
+.how a{color:var(--pen)}
+.how code,.how .tnum,.how .mono{font-family:var(--mono);font-size:.9em}
+.how .band{padding-block:clamp(32px,5vw,72px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.how .wrap{max-width:1240px;margin:0 auto}
+.how .hero{padding-bottom:28px}
+.how .lede{font-size:18px;color:var(--ink);max-width:70ch}
+.how .lede em{font-style:normal;color:var(--red)}
+.how .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;box-shadow:0 1px 2px #3a2f1a12,0 6px 20px -8px #3a2f1a1f}
+.how canvas{display:block;width:100%}
+.how .machine{margin-top:22px}
+.how .stage{position:relative}
+.how .status{position:absolute;inset:0;display:grid;place-items:center;color:var(--mute);font-size:15px;pointer-events:none;text-align:center;padding:12px}
+.how .status:empty{display:none}
+.how .strip{display:flex;gap:2px;overflow-x:auto;padding:8px 2px 2px;align-items:flex-end;scrollbar-width:thin}
+.how .ch{flex:none;display:grid;grid-template-rows:34px auto;justify-items:center;min-width:16px}
+.how .ch b{display:block;align-self:end;width:100%;background:var(--red);border-radius:3px 3px 0 0;height:0;opacity:.85}
+.how .ch i{font-style:normal;font-family:var(--mono);font-size:15px;line-height:24px;padding:0 3px;border-radius:5px;color:var(--ink)}
+.how .ch.pr i{color:var(--mute)}
+.how .ch.on i{background:var(--red);color:#fff}
+.how .ch.end i{font-size:12px;color:var(--mute)}
+.how .ch.more{align-self:end;color:var(--mute);padding:0 4px;line-height:24px}
+.how .read{font-size:14.5px;color:var(--mute);margin:8px 2px 4px;min-height:2.6em;max-width:none}
+.how .read b{color:var(--ink);font-weight:550}
+.how .ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+.how .ctl input[type=range]{flex:1 1 160px}
+.how .btn,.how select,.how input{font:inherit;font-size:16px;color:var(--ink)}
+.how .btn{min-height:44px;min-width:44px;padding:0 16px;border-radius:10px;border:1px solid var(--pen);background:var(--pen);color:var(--card);cursor:pointer;font-weight:550}
+.how .btn.ghost{background:transparent;color:var(--ink);border-color:var(--line)}
+.how .btn[aria-pressed=true].seg{background:var(--pen);color:var(--card);border-color:var(--pen)}
+.how .btn:focus-visible,.how select:focus-visible,.how input:focus-visible,.how a:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.how select,.how input[type=text],.how input[type=number]{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);padding:0 10px}
+.how input[type=range]{accent-color:var(--pen);min-height:44px}
+.how label{display:flex;flex-direction:column;gap:2px;font-size:14px;color:var(--mute)}
+.how .inputs{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,1.6fr) minmax(0,1.3fr) minmax(0,.8fr) auto;gap:10px;align-items:end;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.how .inputs .bias{flex-direction:column}
+.how .inputs .bias span{color:var(--ink)}
+@media(max-width:760px){.how .inputs{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.how .inputs .wide{grid-column:1/-1}}
+.how nav.links{display:flex;gap:6px 18px;overflow-x:auto;white-space:nowrap;padding:12px max(5vw,16px);border-block:1px solid var(--line);font-size:15px}
+.how nav.links a{flex:none;color:var(--ink);text-decoration:none;padding:8px 0}
+.how nav.links a:hover{color:var(--red)}
+.how .two{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,4vw,56px);align-items:start}
+@media(max-width:940px){.how .two{grid-template-columns:minmax(0,1fr)}}
+.how section+section{border-top:1px solid var(--line)}
+.how .facts{display:flex;flex-wrap:wrap;gap:14px 30px;margin:6px 0 18px}
+.how .fact{display:flex;flex-direction:column}
+.how .fact b{font-family:var(--serif);font-size:38px;line-height:1;color:var(--red);font-weight:600}
+.how .fact span{font-size:14px;color:var(--mute)}
+.how .note{font-size:14.5px;color:var(--mute)}
+.how .scroll{overflow-x:auto}
+.how table.rows{border-collapse:collapse;width:100%;font-family:var(--mono);font-size:14px;margin-top:10px}
+.how table.rows th{font-family:var(--sans);font-weight:500;color:var(--mute);text-align:right;padding:3px 10px;border-bottom:1px solid var(--line)}
+.how table.rows td{text-align:right;padding:2px 10px}
+.how table.rows tr.now td{background:var(--soft);font-weight:500}
+.how table.rows tr.lift td:last-child{color:var(--red);font-weight:500}
+.how .segs{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.how .segs .btn{padding:0 12px}
+.how .cap{margin:10px 2px 0;min-height:5.2em;font-size:15.5px}
+.how .eq{font-family:var(--serif);font-size:19px;line-height:1.5;background:var(--soft);border-radius:10px;padding:10px 14px;margin:0 0 1em;max-width:none;overflow-x:auto;white-space:nowrap}
+.how .eq small{font-family:var(--sans);font-size:14px;color:var(--mute)}
+.how .deep{background:var(--deep);color:var(--dink)}
+.how .deep p,.how .deep .note{color:var(--dmute)}
+.how .deep p b{color:var(--dink);font-weight:550}
+.how .deep .card{background:#ffffff0d;border-color:var(--dline);box-shadow:none}
+.how .deep .btn{background:var(--dink);color:var(--deep);border-color:var(--dink)}
+.how .deep .btn.ghost{background:transparent;color:var(--dink);border-color:var(--dline)}
+.how .deep input[type=range]{accent-color:var(--hot)}
+.how .deep select{background:transparent;color:var(--dink);border-color:var(--dline)}
+.how .net{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:22px;margin:26px 0 8px}
+.how .node{position:relative;border:1px solid var(--dline);border-radius:12px;padding:12px;background:#ffffff08;display:flex;flex-direction:column;gap:8px}
+.how .node h3{font-size:17px;margin:0;color:var(--dink);order:-1}
+.how .node p{font-size:13.5px;line-height:1.45;margin:0;color:var(--dmute)}
+.how .node:not(:last-child)::after{content:"→";position:absolute;right:-19px;top:40px;color:var(--hot);font-size:18px}
+.how .node canvas.g{width:100px;height:100px;image-rendering:pixelated;border-radius:4px}
+.how .node .dims{font-family:var(--mono);font-size:13px;color:var(--hot)}
+.how .xrow{display:flex;gap:6px;font-family:var(--mono);font-size:15px;color:var(--dink);flex-wrap:wrap}
+.how .xrow span{background:#ffffff14;border-radius:6px;padding:2px 6px}
+.how .xrow span.lift{background:var(--hot);color:#1c1410}
+.how .win{display:flex;gap:2px;align-items:flex-end;height:64px}
+.how .win div{flex:1;display:grid;grid-template-rows:1fr auto;height:100%;justify-items:center}
+.how .win b{align-self:end;width:100%;background:var(--hot);border-radius:2px 2px 0 0}
+.how .win i{font-style:normal;font-family:var(--mono);font-size:13px;color:var(--dmute)}
+.how .win div.on i{color:var(--dink);font-weight:600}
+.how .pis{display:flex;gap:2px;align-items:flex-end;height:64px}
+.how .pis b{flex:1;background:var(--hot);border-radius:2px 2px 0 0;min-height:1px}
+.how .pis b.e{background:var(--cold);margin-left:6px}
+@media(max-width:1180px){.how .net{grid-template-columns:minmax(0,1fr);gap:14px}.how .node{display:grid;grid-template-columns:110px minmax(0,1fr);grid-template-rows:auto auto auto;column-gap:16px;align-items:start}.how .node>*:not(.vis2){grid-column:2}.how .node .vis2{grid-row:1/span 3;grid-column:1}.how .node:not(:last-child)::after{content:"↓";right:auto;left:52px;top:auto;bottom:-19px}}
+.how .wbars{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px 12px;align-items:center;font-size:14px;margin-top:14px}
+.how .wbars i{display:block;height:14px;background:var(--hot);border-radius:3px}
+.how .wbars span{color:var(--dmute)}.how .wbars em{font-style:normal;font-family:var(--mono);color:var(--dink);text-align:right}
+.how .mix{display:grid;grid-template-columns:minmax(0,1fr) 190px;gap:14px}
+@media(max-width:560px){.how .mix{grid-template-columns:minmax(0,1fr)}}
+.how .side h3{font-size:15px;font-family:var(--sans);font-weight:550;margin:6px 0 4px}
+.how .side .pis{height:90px}
+.how .side .pis b{background:var(--red)}
+.how .eosbar{height:12px;background:var(--soft);border-radius:6px;overflow:hidden}
+.how .eosbar i{display:block;height:100%;background:var(--pen);width:0}
+.how .small{font-size:14px;color:var(--mute);margin:4px 0}
+.how .grid4{display:grid;gap:4px}
+.how .grid4 figure{margin:0;display:grid;grid-template-columns:72px minmax(0,1fr);align-items:center;border-bottom:1px solid var(--line)}
+.how .grid4 figure:last-child{border-bottom:0}
+.how .grid4 figcaption{font-size:14px;color:var(--mute);order:-1}
+.how .grid4 figcaption b{color:var(--red);font-weight:600}
+.how .loops{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:12px}
+@media(max-width:560px){.how .loops{grid-template-columns:minmax(0,1fr)}}
+.how .loops svg{width:100%;height:auto;display:block}
+.how .stack9{display:grid;gap:4px}
+.how .row9{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;padding:10px 0;border-bottom:1px solid var(--line)}
+.how .row9:last-child{border-bottom:0}
+.how .row9 h3{font-size:16px;font-family:var(--sans);font-weight:550;margin:0}
+.how .row9 .lab{font-size:14px;color:var(--mute)}
+.how .ink9 svg{width:100%;height:auto;display:block;color:var(--pen)}
+.how footer{font-size:14.5px;color:var(--mute)}
+.how footer p{max-width:90ch}

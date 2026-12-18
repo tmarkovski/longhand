@@ -1,0 +1,240 @@
+<!-- Markup for the "how it works" page; mounted by HowPage.tsx, driven by explainer.js. -->
+<div class="how">
+<header class="band hero">
+ <div class="wrap">
+  <h1>How the Graves model writes</h1>
+  <p class="lede">Alex Graves’s 2013 handwriting network, as longhand ships it: 3.6 million weights that turn text into pen movement one small step at a time. The real model runs in this page. Each step, the <em>red cloud</em> is where the network expects the pen to go next, and the strip under the writing shows which letter it is reading.</p>
+  <div class="machine card">
+   <div class="stage"><canvas id="hc" aria-label="The network writing the text one step at a time"></canvas><div class="status" id="hstatus">Loading the model…</div></div>
+   <div class="strip" id="hstrip" aria-label="Attention window over the characters"></div>
+   <p class="read" id="hread" aria-live="off"></p>
+   <div class="ctl" data-p="hp"><select id="hspeed" aria-label="Playback speed"><option value="15">Slow</option><option value="40" selected>Normal</option><option value="125">Studio pace</option></select></div>
+   <form id="hform" class="inputs">
+    <label class="wide">Text<input type="text" id="htext" value="hello there" maxlength="40" autocomplete="off" spellcheck="false"></label>
+    <label class="wide">Style<select id="hstyle"><option value="">Freehand (no priming)</option></select></label>
+    <label class="bias">Bias <span id="hbiasv">0.60</span><input type="range" id="hbias" min="0" max="1.5" step="0.05" value="0.6"></label>
+    <label>Seed<input type="number" id="hseed" value="712" min="0" max="999999"></label>
+    <button class="btn" id="hgo" type="submit">Write it</button>
+   </form>
+  </div>
+ </div>
+</header>
+
+<nav class="links scroll" aria-label="Sections">
+ <a href="#recording">Recording</a><a href="#cleaning">Cleaning</a><a href="#network">The network</a><a href="#window">The window</a><a href="#mixture">The mixture</a><a href="#training">Training</a><a href="#writing">Writing</a><a href="#style">Style</a><a href="#ink">Back to ink</a>
+</nav>
+
+<section class="band" id="recording">
+ <div class="wrap two">
+  <div>
+   <h2>A pen movement becomes rows of three numbers</h2>
+   <p>The training data is IAM-OnDB: lines of text written by 221 people on a whiteboard, with an infra-red tracker in the corner of the board following the pen tip.</p>
+   <p>The tracker reports the pen position many times a second. Every reported point becomes one row, in order, and nothing else is kept: no pressure, no timestamps. Speed survives only as spacing. Where the pen moved fast the dots are far apart; where it slowed they bunch up.</p>
+   <p>A row stores the move from the previous point (Δx and Δy) rather than where the pen is. The third number, eos (end of stroke), is 1 on the last point before the pen lifts, and the move after it is the jump through the air to the next stroke.</p>
+   <div class="facts" id="s1facts"></div>
+   <p class="note">These are the 13 recorded lines that ship with the model as its styles. They are stored after the cleaning described next, so a typical step is already 1 unit long.</p>
+  </div>
+  <div class="card">
+   <label>Recorded line<select id="s1sample"></select></label>
+   <canvas id="s1c" aria-label="A recorded line drawn point by point"></canvas>
+   <div class="scroll"><table class="rows" id="s1rows"><thead><tr><th>row</th><th>Δx</th><th>Δy</th><th>eos</th></tr></thead><tbody></tbody></table></div>
+   <div class="ctl" data-p="s1"></div>
+  </div>
+ </div>
+</section>
+
+<section class="band" id="cleaning">
+ <div class="wrap two">
+  <div>
+   <h2>Before training, every line is levelled, smoothed and rescaled</h2>
+   <p>Every recorded point makes it into the model. The preparation script in sjvasquez/handwriting-synthesis, the project whose trained weights longhand uses, never resamples or skips a point. It moves the points in four steps, which the buttons under the drawing walk through.</p>
+   <p>The script does drop some data. It cuts every line off at 1,200 rows and its text at 75 characters, throws out any line with a single step longer than 60 typical steps, and skips the lines on a blacklist of samples that an earlier trained model found very unlikely.</p>
+   <p class="note">Graves’s own paper did less: it filled in missing readings, removed over-long steps and scaled offsets to mean 0 and standard deviation 1, deliberately leaving slant and size alone.</p>
+  </div>
+  <div class="card">
+   <canvas id="s2c" aria-label="The four cleaning steps applied to a line"></canvas>
+   <div class="segs" id="s2segs" role="group" aria-label="Cleaning step">
+    <button class="btn ghost seg" data-s="0" aria-pressed="true">Raw</button><button class="btn ghost seg" data-s="1" aria-pressed="false">Level</button><button class="btn ghost seg" data-s="2" aria-pressed="false">Smooth</button><button class="btn ghost seg" data-s="3" aria-pressed="false">Offsets</button><button class="btn ghost seg" data-s="4" aria-pressed="false">Rescale</button>
+   </div>
+   <div class="cap" id="s2cap">
+    <p data-s="0">Points as the tracker reported them, with y flipped so that up is up. This one is an illustration: we tilted a recorded sample and added tracker-like jitter, because the bundled samples are already clean.</p>
+    <p data-s="1" hidden>A least-squares line through every point measures the slant of the whole line (red). Rotating by that angle lays the baseline flat and moves it to 0.</p>
+    <p data-s="2" hidden>A Savitzky-Golay filter (window 7, cubic) runs along each stroke on its own. It takes out the jitter and keeps turns sharper than a plain moving average would. Pen lifts stay where they were.</p>
+    <p data-s="3" hidden>Each point is replaced by the move from the point before it. Dashed arrows are pen lifts, and the row before each one has eos = 1. The very first row is always (0, 0, 1).</p>
+    <p data-s="4" hidden>Every move is divided by the median move length, so a typical step is 1 (red circle). Gathered at one origin, the steps form a tight cloud; the long arrows are the jumps between strokes.</p>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section class="band deep" id="network">
+ <div class="wrap">
+  <h2>Every step pushes one row through three LSTMs</h2>
+  <div class="two">
+   <p>At step t the network reads a single row, x<sub>t</sub>, and updates its memory. LSTM 1 sees the row, the letters it read on the last step, and its own previous state. Its output steers the window, which reads the text. LSTMs 2 and 3 see everything below them plus the input row directly. The top layer’s 400 numbers become the 121 parameters of the next-point distribution.</p>
+   <p>The only text input is w<sub>t</sub>, a blend of one-hot letter vectors, so everything about how an “a” looks is learned in the weights. Each square below shows one layer’s 400 activations as a 20 × 20 grid, for the line written at the top.</p>
+  </div>
+  <div class="net" id="net">
+   <div class="node"><div class="vis2 xrow" id="nx"></div><h3>Input row</h3><span class="dims">3 numbers</span><p>Δx, Δy and eos: the move that brought the pen here.</p></div>
+   <div class="node"><canvas class="g vis2" id="nh1" width="20" height="20"></canvas><h3>LSTM 1</h3><span class="dims">476 → 400</span><p>Reads the row, last step’s letter blend and its own last state.</p></div>
+   <div class="node"><div class="vis2 win" id="nwin"></div><h3>Window</h3><span class="dims">400 → 30 → 73</span><p>10 Gaussians slide along the text; the letters under them blend into w<sub>t</sub>.</p></div>
+   <div class="node"><canvas class="g vis2" id="nh2" width="20" height="20"></canvas><h3>LSTM 2</h3><span class="dims">876 → 400</span><p>Reads the row, LSTM 1, w<sub>t</sub> and its own last state.</p></div>
+   <div class="node"><canvas class="g vis2" id="nh3" width="20" height="20"></canvas><h3>LSTM 3</h3><span class="dims">876 → 400</span><p>The same inputs, one level up.</p></div>
+   <div class="node"><div class="vis2 pis" id="npi"></div><h3>Mixture head</h3><span class="dims">400 → 121</span><p>20 × (π, μx, μy, σx, σy, ρ) plus one pen-lift probability (blue bar).</p></div>
+   <div class="node"><div class="vis2 xrow" id="nout"></div><h3>Sample</h3><span class="dims">3 numbers</span><p>One point drawn from that mixture. It becomes the next input row.</p></div>
+  </div>
+  <div class="ctl" data-p="np"></div>
+  <div class="two" style="margin-top:28px">
+   <div><h3>Where the 3.6 million weights sit</h3><p>Counted from the tensors in <code>graves-v2.bin</code>, which stores them as 8-bit integers with one scale per column and expands them to floats on load.</p></div>
+   <div class="wbars" id="wbars"></div>
+  </div>
+ </div>
+</section>
+
+<section class="band" id="window">
+ <div class="wrap two">
+  <div>
+   <h2>A soft window decides which letter is being written</h2>
+   <p>The pen trace is about 25 times longer than its text, and nothing in the data marks which points belong to which letter. Graves’s answer is a window: a mixture of 10 Gaussians over character positions, whose centres can only move forward.</p>
+   <p>Every step, LSTM 1 emits each Gaussian’s weight α, width β and a forward nudge for its centre κ. The window weight φ(t, u) says how much of character u is in view, and w<sub>t</sub> adds up the characters’ one-hot vectors weighted by φ.</p>
+   <p class="eq">φ(t, u) = Σ<sub>k</sub> α<sub>k</sub> exp(−(κ<sub>k</sub> − u)² / β<sub>k</sub>)<br>κ<sub>t</sub> = κ<sub>t−1</sub> + softplus(κ̂<sub>t</sub>) / 25 &nbsp; <small>never moves back</small><br>w<sub>t</sub> = Σ<sub>u</sub> φ(t, u) · onehot(c<sub>u</sub>)</p>
+   <p>Writing stops when the strongest weight lands past the last character, or sits on it as the pen lifts. The heatmap is φ for the line at the top; the bright staircase is the alignment the network chose. Below it, each stretch of ink is coloured by the letter the window was on.</p>
+   <p class="note">The paper uses exp for α, β and the κ step; this implementation uses softplus and scales the step by 1/25.</p>
+  </div>
+  <div class="card">
+   <canvas id="s4c" aria-label="Window weights over time, one row per character"></canvas>
+   <canvas id="s4l" aria-label="The written line coloured by the letter in the window"></canvas>
+   <div class="strip" id="s4strip"></div>
+   <div class="ctl" data-p="s4"></div>
+  </div>
+ </div>
+</section>
+
+<section class="band" id="mixture">
+ <div class="wrap two">
+  <div>
+   <h2>The network predicts a cloud of 20 guesses for the next point</h2>
+   <p>The next move is uncertain: the pen might carry on, turn or lift. So the head predicts a mixture of 20 two-dimensional Gaussians, each with a weight π, a centre μ, two spreads σ and a correlation ρ that tilts it, plus one probability that the pen lifts after the next point.</p>
+   <p>Mid-stroke the cloud is tight. When the pen has just lifted, the tracker saw nothing in the air, so the network can only guess where the next stroke begins and the cloud spreads wide. Graves’s figure 10 shows the same big blobs.</p>
+   <p>The red dot is the point that was drawn from this cloud, and “Draw 60 samples” shows where else it could have landed. The cloud starts at bias 0, which is the network’s raw prediction, and the slider reshapes this one step only.</p>
+  </div>
+  <div class="card">
+   <div class="mix">
+    <canvas id="s5c" aria-label="The mixture of Gaussians around the pen tip"></canvas>
+    <div class="side">
+     <h3>Component weights π</h3><div class="pis" id="s5pi"></div>
+     <h3>Pen lifts after the next point</h3><div class="eosbar"><i id="s5eos"></i></div><p class="small" id="s5eost"></p>
+     <label>Bias for this step <span id="s5bv" style="color:var(--ink)">0.00</span><input type="range" id="s5bias" min="0" max="2" step="0.05" value="0"></label>
+    </div>
+   </div>
+   <div class="segs"><button class="btn ghost" id="s5mid">Mid-stroke</button><button class="btn ghost" id="s5lift">Just after a lift</button><button class="btn" id="s5draw">Draw 60 samples</button></div>
+   <p class="read" id="s5read"></p>
+   <div class="ctl" data-p="s5"></div>
+  </div>
+ </div>
+</section>
+
+<section class="band" id="training">
+ <div class="wrap two">
+  <div>
+   <h2>Training scores every cloud against the point the person wrote</h2>
+   <p>In training the network is always fed the real row t, a setup called teacher forcing. For each row it predicts a cloud for row t + 1, and the loss is how surprised it was: minus the log of the cloud’s density at the real next point, minus the log of the probability it gave the real pen-lift bit.</p>
+   <p class="eq">loss = Σ<sub>t</sub> −log Σ<sub>j</sub> π<sub>j</sub> 𝒩(x<sub>t+1</sub> | μ<sub>j</sub>, σ<sub>j</sub>, ρ<sub>j</sub>) − log(e<sub>t</sub> or 1 − e<sub>t</sub>)</p>
+   <p>Summed over every row of every line, that number is what gradient descent pushed down; Graves used RMSprop with clipped gradients. This network was trained once, by sjvasquez/handwriting-synthesis on IAM-OnDB, and longhand only ships the trained weights.</p>
+   <p>The panel shows the real network doing that forward pass on a recorded line. Red glow is where it expected the pen, summed over all steps; ink is where the person went. The strip underneath is the loss at each step: low inside strokes, spiking at pen lifts.</p>
+   <div class="facts" id="s6facts"></div>
+  </div>
+  <div class="card">
+   <label>Recorded line<select id="s6sample"></select></label>
+   <div class="stage"><canvas id="s6c" aria-label="Predicted densities over a recorded line"></canvas><div class="status" id="s6status"></div></div>
+   <canvas id="s6l" aria-label="Loss per step"></canvas>
+   <p class="read" id="s6read"></p>
+   <div class="ctl" data-p="s6"></div>
+  </div>
+ </div>
+</section>
+
+<section class="band" id="writing">
+ <div class="wrap two">
+  <div>
+   <h2>Writing feeds each guess back in as the next row</h2>
+   <p>Writing changes only where row t + 1 comes from: it is a point drawn at random from the cloud instead of the person’s next point. That point goes on the page and straight back in as the next input, so every later step builds on it. The weights and the forward pass are the same as in training.</p>
+   <p>Bias trades variety for neatness, and it only exists at writing time. It sharpens the choice between components and shrinks every spread:</p>
+   <p class="eq">π<sub>j</sub> ∝ exp((1 + b) · π̂<sub>j</sub>) &nbsp;&nbsp; σ<sub>j</sub> = exp(σ̂<sub>j</sub> − b)</p>
+   <p>Under the diagrams, the network writes the same word freehand with the same seed at four biases. longhand’s legibility setting maps low, normal and high to 0.2, 0.6 and 0.9.</p>
+  </div>
+  <div>
+   <div class="loops">
+    <div class="card"><h3>Training</h3><svg viewBox="0 0 300 150" role="img" aria-label="Training: the real next row is the input and the target">
+     <g font-family="Geist, sans-serif" font-size="13" fill="currentColor">
+      <rect x="8" y="18" width="94" height="36" rx="8" fill="none" stroke="var(--pen)" stroke-width="1.5"/><text x="55" y="41" text-anchor="middle">real row t</text>
+      <rect x="128" y="18" width="70" height="36" rx="8" fill="var(--pen)"/><text x="163" y="41" text-anchor="middle" fill="var(--card)">network</text>
+      <ellipse cx="252" cy="36" rx="34" ry="18" fill="none" stroke="var(--red)" stroke-width="1.5"/><text x="252" y="41" text-anchor="middle" fill="var(--red)">cloud</text>
+      <path d="M102 36H124M198 36H214" stroke="currentColor" stroke-width="1.5" marker-end="url(#how-ar)"/>
+      <rect x="196" y="96" width="98" height="36" rx="8" fill="none" stroke="var(--pen)" stroke-width="1.5"/><text x="245" y="119" text-anchor="middle">real row t+1</text>
+      <path d="M252 56V92" stroke="var(--red)" stroke-width="1.5" stroke-dasharray="4 3"/><text x="160" y="80" fill="var(--red)">score: −log p</text>
+      <path d="M196 114H70V60" stroke="currentColor" stroke-width="1.5" fill="none" marker-end="url(#how-ar)"/><text x="78" y="108" fill="var(--mute)" font-size="12">next input</text>
+     </g></svg></div>
+    <div class="card"><h3>Writing</h3><svg viewBox="0 0 300 150" role="img" aria-label="Writing: a point sampled from the cloud becomes the next input">
+     <g font-family="Geist, sans-serif" font-size="13" fill="currentColor">
+      <rect x="8" y="18" width="94" height="36" rx="8" fill="none" stroke="var(--red)" stroke-width="1.5"/><text x="55" y="41" text-anchor="middle">sampled row t</text>
+      <rect x="128" y="18" width="70" height="36" rx="8" fill="var(--pen)"/><text x="163" y="41" text-anchor="middle" fill="var(--card)">network</text>
+      <ellipse cx="252" cy="36" rx="34" ry="18" fill="none" stroke="var(--red)" stroke-width="1.5"/><text x="252" y="41" text-anchor="middle" fill="var(--red)">cloud</text>
+      <path d="M102 36H124M198 36H214" stroke="currentColor" stroke-width="1.5" marker-end="url(#how-ar)"/>
+      <circle cx="252" cy="112" r="6" fill="var(--red)"/><text x="246" y="140" text-anchor="middle" fill="var(--red)">draw one point</text>
+      <path d="M252 56V100" stroke="var(--red)" stroke-width="1.5" stroke-dasharray="4 3"/>
+      <path d="M244 112H70V60" stroke="currentColor" stroke-width="1.5" fill="none" marker-end="url(#how-ar)"/><text x="78" y="106" fill="var(--mute)" font-size="12">ink it, feed it back</text>
+     </g></svg></div>
+   </div>
+   <svg width="0" height="0" style="position:absolute"><defs><marker id="how-ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs></svg>
+   <div class="card">
+    <div class="grid4" id="s7grid">
+     <figure><canvas id="s7c0"></canvas><figcaption>bias <b>0</b></figcaption></figure>
+     <figure><canvas id="s7c1"></canvas><figcaption>bias <b>0.5</b></figcaption></figure>
+     <figure><canvas id="s7c2"></canvas><figcaption>bias <b>1.0</b></figcaption></figure>
+     <figure><canvas id="s7c3"></canvas><figcaption>bias <b>1.5</b></figcaption></figure>
+    </div>
+    <p class="small" id="s7note">Writing “minimum”, seed 3.</p>
+    <div class="ctl" data-p="s7"></div>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section class="band" id="style">
+ <div class="wrap two">
+  <div>
+   <h2>A style is a real line the network is made to read first</h2>
+   <p>To write in someone’s hand, the network first replays one of their recorded lines with teacher forcing, exactly like a training pass, with that line’s own text. Its state now reflects how that person writes, and the window sits at the end of their text. Then it switches to sampling and carries on with your text, reading their text, a space and then yours.</p>
+   <p>longhand skips the replay at write time. <code>tools/export_weights.py</code> runs it once per style and ships the end state: 2,483 numbers per style, the h and c vectors of all three LSTMs plus κ and w. Restoring them is instant, which is what the Style menu at the top does.</p>
+   <div class="facts" id="s8facts"></div>
+  </div>
+  <div class="card">
+   <label>Recorded line to replay<select id="s8sample"></select></label>
+   <div class="stage"><canvas id="s8c" aria-label="The recorded line replayed in grey, then the continuation in ink"></canvas><div class="status" id="s8status"></div></div>
+   <div class="strip" id="s8strip"></div>
+   <p class="read" id="s8read"></p>
+   <div class="ctl" data-p="s8"></div>
+  </div>
+ </div>
+</section>
+
+<section class="band" id="ink">
+ <div class="wrap">
+  <h2>The rows fold back into strokes, then ink</h2>
+  <p>The network only emits rows of (Δx, Δy, eos). Turning them into ink is longhand’s own code, shown here on the line from the top.</p>
+  <div class="card stack9">
+   <div class="row9"><h3>Running sum</h3><span class="lab">Adding up the moves gives one point per step: dense where the pen was slow.</span><canvas id="s9a"></canvas></div>
+   <div class="row9"><h3>Strokes</h3><span class="lab">The y axis is flipped for the screen and the points are cut into strokes after every eos = 1. Dashes are pen lifts, which are never drawn.</span><canvas id="s9b"></canvas></div>
+   <div class="row9"><h3>Smoothed and levelled</h3><span class="lab">ink-render runs the same Savitzky-Golay filter per stroke and the same least-squares levelling as the data prep.</span><canvas id="s9c"></canvas></div>
+   <div class="row9"><h3>Inked</h3><span class="lab">Pen width follows speed: thin where points are far apart, heavier where they bunch, tapered where the pen lands and lifts.</span><div class="ink9" id="s9d"></div></div>
+  </div>
+ </div>
+</section>
+
+<footer class="band">
+ <div class="wrap">
+  <p>Sources: A. Graves, <a href="https://arxiv.org/abs/1308.0850">Generating Sequences With Recurrent Neural Networks</a> (2013), sections 4 and 5; data preparation from <a href="https://github.com/sjvasquez/handwriting-synthesis">sjvasquez/handwriting-synthesis</a> (prepare_data.py, drawing.py); the MLX reference <a href="https://github.com/tmarkovski/graves-handwriting-mlx">graves-handwriting-mlx</a>. The page runs longhand’s own TypeScript engine (packages/ink-graves) and renderer (packages/ink-render), bundled unchanged, on the shipped <code>graves-v2.bin</code> weights.</p>
+ </div>
+</footer>
+</div>

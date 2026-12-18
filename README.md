@@ -22,7 +22,8 @@ without the training machinery.
   [graves-handwriting-mlx](https://github.com/tmarkovski/graves-handwriting-mlx)
   submodule is the reference implementation: the porting reference, the
   source of the exported weights, and the oracle for golden tests. It never
-  ships to users.
+  ships to users. The site's [how it works](https://trylonghand.com/#/how)
+  page animates this engine one timestep at a time, running the real model.
 - `ink-calligrapher` ports the [calligrapher.ai](https://www.calligrapher.ai)
   browser engine (Sean Vasquez). The snapshot in `vendor/calligrapher-ai/`
   is the parity oracle: the port reproduces its seeded output bit-for-bit
