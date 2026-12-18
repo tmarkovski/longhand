@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronDownIcon } from "lucide-react";
+import { ArrowRightIcon, CheckIcon } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+import { useCloseOnHashNavigate } from "./controls.js";
 import type { EngineDescriptor } from "./protocol.js";
 
 /**
@@ -14,15 +15,14 @@ import type { EngineDescriptor } from "./protocol.js";
  * move, Enter picks, Escape closes (handled by the dialog).
  */
 
-export interface StyleOption {
+interface StyleOption {
   id: number | null;
   label: string;
-  preview: string | null;
+  preview: string;
 }
 
 /** Each engine has its own preview set under public/styles/. */
-export function styleOptions(engine: EngineDescriptor | null): StyleOption[] {
-  if (!engine) return [{ id: null, label: "freehand", preview: "/styles/freehand.png" }];
+function styleOptions(engine: EngineDescriptor): StyleOption[] {
   const prefix = engine.id === "graves" ? "/styles" : `/styles/${engine.id}`;
   const nullOption: StyleOption[] =
     engine.nullStyleLabel === null
@@ -39,12 +39,13 @@ export function styleOptions(engine: EngineDescriptor | null): StyleOption[] {
 }
 
 interface StylePickerProps {
-  options: StyleOption[];
+  engine: EngineDescriptor;
   value: number | null;
   onChange: (id: number | null) => void;
 }
 
-export default function StylePicker({ options, value, onChange }: StylePickerProps) {
+export default function StylePicker({ engine, value, onChange }: StylePickerProps) {
+  const options = styleOptions(engine);
   const [open, setOpen] = useState(false);
   const [highlight, setHighlight] = useState(0);
   const listRef = useRef<HTMLUListElement>(null);
@@ -53,7 +54,12 @@ export default function StylePicker({ options, value, onChange }: StylePickerPro
     0,
     options.findIndex((option) => option.id === value),
   );
-  const selected = options[selectedIndex]!;
+  useCloseOnHashNavigate(() => setOpen(false));
+
+  // Keep three contrasting hands in fixed slots. Show any other hand the
+  // user picked in the fourth slot, including a style from a shared link.
+  const featured = engine.id === "graves" ? [null, 2, 3, 9] : [2, 6, 9, 7];
+  if (!featured.includes(value)) featured[3] = value;
 
   // Roving focus: the highlighted option is the focused one, so the arrow
   // keys read to assistive tech exactly as they behave.
@@ -102,26 +108,55 @@ export default function StylePicker({ options, value, onChange }: StylePickerPro
 
   return (
     <Dialog open={open} onOpenChange={openChange}>
-      {/* The trigger flexes to fill whatever room its row leaves (the
-          preview shrinks first), so a longer style label can't wrap the
-          picker onto its own line. */}
-      <DialogTrigger
-        className="style-picker-trigger flex h-8 min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-full bg-card/80 py-1 pr-2.5 pl-3 text-sm shadow-xs outline-none transition-colors select-none focus-visible:ring-2 focus-visible:ring-ring/50 dark:bg-background/40"
-        aria-label={`handwriting style: ${selected.label}`}
-      >
-        {selected.preview && (
-          <img
-            className="h-5 w-auto min-w-0 flex-1 object-contain object-left dark:invert"
-            src={selected.preview}
-            alt=""
-            draggable={false}
-          />
-        )}
-        <span className="text-[11px] whitespace-nowrap text-muted-foreground">
-          {selected.label}
-        </span>
-        <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-      </DialogTrigger>
+      <section aria-label="handwriting styles" className="space-y-2.5">
+        <div className="flex items-center justify-between">
+          <h2 className="font-heading text-lg font-medium tracking-tight">handwriting styles</h2>
+          <DialogTrigger className="group flex cursor-pointer items-center gap-1.5 rounded-md py-2 text-sm font-medium text-primary hover:underline focus-visible:ring-2">
+            browse all {options.length}
+            <ArrowRightIcon className="size-4 motion-safe:transition-transform group-hover:translate-x-0.5" aria-hidden />
+          </DialogTrigger>
+        </div>
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-3">
+          {featured.map((id) => {
+            const index = options.findIndex((option) => option.id === id);
+            const option = options[index];
+            if (!option) return null;
+            const selected = value === id;
+            return (
+              <button
+                key={option.label}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => onChange(id)}
+                className={cn(
+                  "relative flex cursor-pointer flex-col items-center gap-1 rounded-xl border bg-card px-2 py-2.5 text-xs shadow-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 sm:py-3",
+                  selected
+                    ? "border-primary font-medium text-primary ring-1 ring-primary"
+                    : "border-transparent text-muted-foreground hover:border-primary/40 hover:text-foreground",
+                )}
+              >
+                {selected && (
+                  <span className="absolute top-2 right-2 rounded-full bg-primary p-0.5 text-primary-foreground">
+                    <CheckIcon className="size-3" strokeWidth={3} aria-hidden />
+                  </span>
+                )}
+                {/* gen-style-sheets.ts renders a short word for each hand.
+                    The full sentence stays in the larger dialog. */}
+                <span
+                  aria-hidden
+                  className="aspect-[5/2] w-full max-w-28 bg-no-repeat sm:max-w-32 dark:invert"
+                  style={{
+                    backgroundImage: `url(/styles/${engine.id}.png)`,
+                    backgroundSize: "100% auto",
+                    backgroundPosition: `center ${(100 * index) / (options.length - 1)}%`,
+                  }}
+                />
+                {option.label}
+              </button>
+            );
+          })}
+        </div>
+      </section>
       <DialogContent className="sm:max-w-lg">
         <DialogTitle>handwriting style</DialogTitle>
         <ul
@@ -148,15 +183,13 @@ export default function StylePicker({ options, value, onChange }: StylePickerPro
               onMouseEnter={() => setHighlight(index)}
               onClick={() => choose(index)}
             >
-              {option.preview && (
-                <img
-                  className="block h-[38px] w-full object-contain object-left dark:invert"
-                  src={option.preview}
-                  alt=""
-                  draggable={false}
-                  loading="lazy"
-                />
-              )}
+              <img
+                className="block h-[38px] w-full object-contain object-left dark:invert"
+                src={option.preview}
+                alt=""
+                draggable={false}
+                loading="lazy"
+              />
               <span
                 className={cn(
                   "mt-0.5 block text-[11px] whitespace-nowrap text-muted-foreground",

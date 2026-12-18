@@ -19,13 +19,7 @@ import {
 } from "@/components/ui/dialog";
 import { Slider } from "@/components/ui/slider";
 import { cn } from "@/lib/utils";
-import {
-  ChipLabel,
-  chipRightClass,
-  chipSlotClass,
-  Segmented,
-  useCloseOnHashNavigate,
-} from "./controls.js";
+import { Segmented, useCloseOnHashNavigate } from "./controls.js";
 import {
   downloadBlob,
   exportFileName,
@@ -136,7 +130,7 @@ type Mp4Rate = (typeof MP4_RATES)[number]["value"];
 /** One panel row: a quiet label, then the control(s) filling the rest. */
 function OptionRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="flex items-center gap-3">
+    <div className="flex flex-wrap items-center gap-3 max-[410px]:gap-1.5 max-[410px]:[&_button]:px-1.5">
       <span className="w-14 shrink-0 text-xs text-muted-foreground">{label}</span>
       {children}
     </div>
@@ -325,7 +319,7 @@ export default function ExportDialog({ text, getOffsets, getStyle }: ExportDialo
                   />
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm font-medium">{option.label}</span>
-                    <span className="block truncate text-xs text-muted-foreground">
+                    <span className="block text-xs text-muted-foreground">
                       {unsupported ? "not supported in this browser" : option.description}
                     </span>
                   </span>
@@ -344,22 +338,11 @@ export default function ExportDialog({ text, getOffsets, getStyle }: ExportDialo
 
   return (
     <Dialog open={open} onOpenChange={openChange}>
-      <div className={chipSlotClass}>
-        <DialogTrigger
-          render={
-            <Button
-              variant="outline"
-              className={chipRightClass}
-              title="export"
-              aria-label="export"
-            />
-          }
-        >
-          <DownloadIcon />
-          <ChipLabel>export</ChipLabel>
-        </DialogTrigger>
-      </div>
-      <DialogContent className="sm:max-w-md">
+      <DialogTrigger render={<Button className="cursor-pointer rounded-full px-3 shadow-xs sm:px-4" />}>
+        <DownloadIcon />
+        export
+      </DialogTrigger>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] grid-cols-1 overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle>export</DialogTitle>
           <DialogDescription>save this take as a file, rendered in your browser</DialogDescription>

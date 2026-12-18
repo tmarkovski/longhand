@@ -28,6 +28,7 @@ export interface EngineDescriptor {
 
 export interface WriteRequest {
   type: "write";
+  jobId: number;
   engine: EngineId;
   text: string;
   bias: number;
@@ -45,7 +46,6 @@ export type WorkerRequest = WriteRequest | SelectEngineRequest;
 export type WorkerEvent =
   | { type: "ready"; engine: EngineDescriptor }
   | { type: "status"; message: string }
-  | { type: "start"; jobId: number }
   | { type: "offsets"; jobId: number; batch: Array<[number, number, number]> }
   | { type: "done"; jobId: number }
-  | { type: "error"; message: string };
+  | { type: "error"; message: string; jobId?: number };

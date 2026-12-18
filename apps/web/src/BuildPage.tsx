@@ -330,7 +330,6 @@ export default function BuildPage() {
       </Section>
 
       <SiteFooter
-        page="build"
         lead={
           <>
             the model weights descend from research checkpoints (unlicensed); a clean

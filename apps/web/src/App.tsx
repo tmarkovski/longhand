@@ -2,13 +2,13 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { lineBounds, offsetsToLine, transformLine } from "@longhand/ink-core";
 import { alignLine, penWidths, polishLine, ribbonPath, RIBBON_WIDTH } from "@longhand/ink-render";
 import {
-  ArrowRightIcon,
   ChevronDownIcon,
   LinkIcon,
   PauseIcon,
   PenLineIcon,
   PlayIcon,
   Share2Icon,
+  SlidersHorizontalIcon,
   UnlinkIcon,
   XIcon,
 } from "lucide-react";
@@ -35,7 +35,7 @@ import ExportDialog from "./ExportDialog.js";
 import type { ExportStyle } from "./export.js";
 import { buildShareUrl, parseSharedTake, type SharedTake } from "./share.js";
 import type { Platform, SnippetParams } from "./snippets.js";
-import StylePicker, { styleOptions } from "./StylePicker.js";
+import StylePicker from "./StylePicker.js";
 import type {
   EngineDescriptor,
   EngineId,
@@ -165,10 +165,13 @@ const LEGIBILITY = { low: 0.2, normal: 0.6, high: 0.9 } as const;
 type Legibility = keyof typeof LEGIBILITY;
 
 /** Ink palette; value null is "no color" (default ink / inherit). */
+const SAMPLE_TEXT = "hello there";
+const SAMPLE_SEED = 712;
 const RED_INK = "#b3261e";
+const BLUE_INK = "#396bcc";
 const INK_COLORS: ReadonlyArray<{ name: string; value: string | null }> = [
   { name: "no color", value: null },
-  { name: "blue", value: "#1e4fd8" },
+  { name: "blue", value: BLUE_INK },
   { name: "teal", value: "#0e7490" },
   { name: "green", value: "#2f6b3a" },
   { name: "red", value: RED_INK },
@@ -206,7 +209,7 @@ const PRESETS: ReadonlyArray<{
   legibility: Legibility;
 }> = [
   // blue on the default card
-  { text: "hello there", ink: "#1e4fd8", paper: null,
+  { text: SAMPLE_TEXT, ink: BLUE_INK, paper: null,
     engine: "calligrapher", stroke: "ribbon", legibility: "normal" },
   // sepia on parchment
   { text: "thank you so much", ink: "#7a4a21", paper: "#f0e6cf",
@@ -231,6 +234,16 @@ function customSwatch(
 // per page load, it seeds the state below and queues the auto-write that
 // fires when its engine reports ready.
 const BOOT_TAKE = parseSharedTake(window.location.hash);
+const INITIAL_INK = BOOT_TAKE ? BOOT_TAKE.ink : BLUE_INK;
+
+interface Take {
+  engine: EngineId;
+  text: string;
+  legibility: Legibility;
+  style: number | null;
+  seed: number;
+  sample?: boolean;
+}
 
 type Status = "loading" | "ready" | "warming" | "thinking" | "writing" | "paused" | "error";
 
@@ -274,7 +287,7 @@ export default function App() {
   // Paint-time copy of the ink settings, so the rAF loop sees changes
   // without re-subscribing.
   const inkRef = useRef<{ color: string | null; thickness: number }>({
-    color: BOOT_TAKE ? BOOT_TAKE.ink : RED_INK,
+    color: INITIAL_INK,
     thickness: BOOT_TAKE?.thickness ?? DEFAULT_THICKNESS,
   });
   // Paint-time copy of the paper, for resolving the "no color" ink.
@@ -285,6 +298,8 @@ export default function App() {
   const engineRef = useRef<EngineId>(BOOT_TAKE?.engine ?? "calligrapher");
   // A share link's take, pending until its engine reports ready.
   const bootWriteRef = useRef<SharedTake | null>(BOOT_TAKE);
+  const introRef = useRef(!BOOT_TAKE && (location.hash === "" || location.hash === "#/"));
+  const jobRef = useRef(0);
 
   const [status, setStatus] = useState<Status>("loading");
   const [note, setNote] = useState(
@@ -297,13 +312,13 @@ export default function App() {
   const [style, setStyle] = useState<number | null>(null);
   const [engine, setEngine] = useState<EngineId>(BOOT_TAKE?.engine ?? "calligrapher");
   const [descriptor, setDescriptor] = useState<EngineDescriptor | null>(null);
-  const [seed, setSeed] = useState(BOOT_TAKE?.seed ?? 42);
+  const [seed, setSeed] = useState(BOOT_TAKE?.seed ?? SAMPLE_SEED);
   // "fresh" reshuffles the seed on every write (the classic new-take flow);
   // "pinned" reuses the one in the field, for dialing in a take to carry
   // into an app via the code panel. In the UI this is a chain-link lock
   // beside the seed field; editing the field locks it automatically.
   const [seedMode, setSeedMode] = useState<"fresh" | "pinned">("fresh");
-  const [color, setColor] = useState<string | null>(BOOT_TAKE ? BOOT_TAKE.ink : RED_INK);
+  const [color, setColor] = useState<string | null>(INITIAL_INK);
   const [customColor, setCustomColor] = useState(
     customSwatch(BOOT_TAKE?.ink, INK_COLORS) ?? DEFAULT_INK,
   );
@@ -314,18 +329,9 @@ export default function App() {
   const [thickness, setThickness] = useState(BOOT_TAKE?.thickness ?? DEFAULT_THICKNESS);
   const [speed, setSpeed] = useState(BOOT_TAKE?.speed ?? DEFAULT_SPEED);
   const [stroke, setStroke] = useState<RendererKind>("ribbon");
-  // What the line on the canvas was generated FROM, stamped when each write
-  // is posted. Ink, paper, thickness, stroke, and speed restyle the finished
-  // line in place, so they're not part of the stamp — but these five only
-  // apply on the next write, and when the current picks drift from the
-  // stamp, a dot on the write button says "write again to see this".
-  const [take, setTake] = useState<{
-    engine: EngineId;
-    text: string;
-    legibility: Legibility;
-    style: number | null;
-    seed: number;
-  } | null>(null);
+  // Generation settings belong to the ink on the paper. The controls
+  // may already contain a draft for the next write.
+  const [take, setTake] = useState<Take | null>(null);
   const [optionsOpen, setOptionsOpen] = useState(false);
   // The clear X mid-fade: the canvas is riding its opacity down to
   // transparent, and the wipe behind it hasn't happened yet.
@@ -338,11 +344,44 @@ export default function App() {
   // and the platform choice should survive a rewrite.
   const [platform, setPlatform] = useState<Platform>("web");
 
+  // Stop playback and ignore any batches already in transit for this line.
+  function resetLine() {
+    jobRef.current++;
+    window.clearTimeout(clearTimerRef.current);
+    cancelAnimationFrame(rafRef.current);
+    setClearing(false);
+    offsetsRef.current = [];
+    stepsRef.current = [];
+    ribbonRef.current = null;
+    ribbonPathsRef.current = [];
+    clearCanvas();
+  }
+
+  function generate(next: Take) {
+    resetLine();
+    setStatus("thinking");
+    setNote("");
+    setTake(next);
+    setSeed(next.seed);
+    workerRef.current?.postMessage({
+      type: "write",
+      jobId: jobRef.current,
+      engine: next.engine,
+      text: next.text,
+      bias: LEGIBILITY[next.legibility],
+      style: next.style,
+      seed: next.seed,
+    } satisfies WriteRequest);
+  }
+
   useEffect(() => {
     const worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
     workerRef.current = worker;
     worker.onmessage = (event: MessageEvent<WorkerEvent>) => {
       const message = event.data;
+      // A quick style change or typing over the intro can overtake a
+      // batch that the worker has already sent.
+      if ("jobId" in message && message.jobId !== jobRef.current) return;
       switch (message.type) {
         case "ready": {
           // A superseded activation (the self-started boot engine when a
@@ -354,6 +393,10 @@ export default function App() {
           ribbonFactorRef.current = message.engine.ribbonWidthFactor;
           inkWeightRef.current = INK_WEIGHT[message.engine.id];
           const boot = bootWriteRef.current;
+          const intro = introRef.current;
+          introRef.current = false;
+          setStatus("ready");
+          setNote("");
           if (boot) {
             // A share link's take: its look wins over the engine defaults,
             // and the write it promised fires now, seed and all. The hash
@@ -373,23 +416,13 @@ export default function App() {
               .join("")
               .slice(0, message.engine.maxTextLength);
             setText(cleaned);
-            const nextSeed = boot.seed ?? Math.floor(Math.random() * 1_000_000);
-            setSeed(nextSeed);
             if (cleaned.trim().length > 0) {
-              worker.postMessage({
-                type: "write",
-                engine: message.engine.id,
-                text: cleaned,
-                bias: LEGIBILITY[boot.legibility],
-                style: nextStyle,
-                seed: nextSeed,
-              } satisfies WriteRequest);
-              setTake({
+              generate({
                 engine: message.engine.id,
                 text: cleaned,
                 legibility: boot.legibility,
                 style: nextStyle,
-                seed: nextSeed,
+                seed: boot.seed ?? Math.floor(Math.random() * 1_000_000),
               });
             }
           } else {
@@ -397,41 +430,39 @@ export default function App() {
             rendererRef.current = message.engine.renderer;
             setStroke(message.engine.renderer);
             setStyle(message.engine.defaultStyle);
+            // The sample plays once. A first keystroke, a shared link,
+            // or a navigation while the model loads takes precedence.
+            if (intro && textInputRef.current?.offsetParent && !textInputRef.current.value) {
+              generate({
+                engine: message.engine.id,
+                text: SAMPLE_TEXT,
+                legibility: "normal",
+                style: message.engine.defaultStyle,
+                seed: SAMPLE_SEED,
+                sample: true,
+              });
+            }
           }
-          setStatus("ready");
-          setNote("");
           break;
         }
         case "status":
           setStatus("warming");
           setNote(message.message);
           break;
-        case "start":
-          // A clear fade still pending would wipe this new take from under
-          // the worker; the start reset below is that wipe anyway.
-          window.clearTimeout(clearTimerRef.current);
-          setClearing(false);
-          offsetsRef.current = [];
-          stepsRef.current = [];
-          ribbonRef.current = null;
-          ribbonPathsRef.current = [];
-          cancelAnimationFrame(rafRef.current);
-          clearCanvas();
-          setStatus("thinking");
-          setNote("");
-          break;
         case "offsets":
           offsetsRef.current.push(...message.batch);
           break;
-        case "done":
+        case "done": {
           // The line is complete: lay it out for the active renderer and
           // only then let the pen replay it at writing pace.
           layout(offsetsRef.current);
-          penRef.current = { drawn: 0, progress: 0, lastTick: performance.now() };
+          const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+          penRef.current = { drawn: 0, progress: still ? Infinity : 0, lastTick: performance.now() };
           setStatus("writing");
           cancelAnimationFrame(rafRef.current);
           rafRef.current = requestAnimationFrame(tick);
           break;
+        }
         case "error":
           setStatus("error");
           setNote(message.message);
@@ -506,6 +537,8 @@ export default function App() {
     const onHashChange = () => {
       const take = parseSharedTake(window.location.hash);
       if (!take) return;
+      introRef.current = false;
+      finishClear();
       setText(take.text);
       setLegibility(take.legibility);
       setColor(take.ink);
@@ -517,13 +550,8 @@ export default function App() {
       setThickness(take.thickness);
       setSpeed(take.speed);
       speedRef.current = take.speed;
-      if (take.engine !== engineRef.current) {
-        // Same drill as switchEngine: the old line can't be re-laid-out
-        // by the new renderer.
-        offsetsRef.current = [];
-        setStatus("loading");
-        setNote("");
-      }
+      setStatus("loading");
+      setNote("");
       setEngine(take.engine);
       engineRef.current = take.engine;
       bootWriteRef.current = take;
@@ -738,8 +766,9 @@ export default function App() {
     engineRef.current = next;
     bootWriteRef.current = null; // the user took over; drop a pending shared write
     setStyle(null);
-    // The old line can't be re-laid-out by the new renderer, so stop the
-    // settings effect from trying.
+    introRef.current = false;
+    jobRef.current++;
+    cancelAnimationFrame(rafRef.current);
     offsetsRef.current = [];
     setStatus("loading");
     setNote("");
@@ -749,10 +778,12 @@ export default function App() {
   /** Generate and write the line. A fresh seed by default (every write is
    * a new take); a pinned seed reproduces the exact take, which is what
    * the code panel hands to the SDKs. */
-  function write() {
+  function write(nextStyle = style, preview = false) {
+    const sample = !text.trim() && (preview || take?.sample === true);
+    const inputText = sample ? SAMPLE_TEXT : text;
     const supported = alphabetRef.current;
-    const cleaned = [...text].filter((c) => supported.has(c)).join("");
-    if (cleaned !== text) {
+    const cleaned = [...inputText].filter((c) => supported.has(c)).join("");
+    if (cleaned !== inputText) {
       setText(cleaned);
       setNote("dropped characters this engine can't write");
     }
@@ -765,21 +796,17 @@ export default function App() {
       else setPenNudge((nudge) => nudge + 1);
       return;
     }
-    // A write typed during the clear fade: land the wipe now, so its timer
-    // can't fire mid-generation and eat the new take.
-    if (clearing) finishClear();
-    const nextSeed = seedMode === "pinned" ? seed : Math.floor(Math.random() * 1_000_000);
-    setSeed(nextSeed);
-    const request: WriteRequest = {
-      type: "write",
-      engine,
-      text: cleaned,
-      bias: LEGIBILITY[legibility],
-      style,
-      seed: nextSeed,
-    };
-    workerRef.current?.postMessage(request);
-    setTake({ engine, text: cleaned, legibility, style, seed: nextSeed });
+    // Comparing hands keeps the same seed. An explicit write still
+    // produces a fresh take unless the seed has been pinned.
+    const nextSeed =
+      preview || seedMode === "pinned" ? seed : Math.floor(Math.random() * 1_000_000);
+    generate({ engine, text: cleaned, legibility, style: nextStyle, seed: nextSeed, sample });
+  }
+
+  function chooseStyle(next: number | null) {
+    if (next === style && take && !stale && !clearing && status !== "error") return;
+    setStyle(next);
+    write(next, true);
   }
 
   /** One tap on the blank paper writes the preset exactly as curated —
@@ -789,6 +816,7 @@ export default function App() {
    * engine, write on its ready) because the mix can name a model that
    * isn't loaded yet. */
   function tryPreset(preset: (typeof PRESETS)[number]) {
+    introRef.current = false;
     setText(preset.text);
     setColor(preset.ink);
     setPaper(preset.paper);
@@ -824,15 +852,11 @@ export default function App() {
   /** The wipe a clear fade covers: take, ink, bitmap, all gone. Cancels
    * its own timer so calling it early (a write racing the fade) is safe. */
   function finishClear() {
-    window.clearTimeout(clearTimerRef.current);
-    offsetsRef.current = [];
-    stepsRef.current = [];
-    ribbonRef.current = null;
-    ribbonPathsRef.current = [];
-    clearCanvas();
+    resetLine();
     setTake(null);
-    setStatus((current) => (current === "writing" || current === "paused" ? "ready" : current));
-    setClearing(false);
+    setStatus((current) =>
+      ["thinking", "writing", "paused"].includes(current) ? "ready" : current,
+    );
   }
 
   /** The X beside write: back to a blank line and blank paper. Only the
@@ -844,10 +868,11 @@ export default function App() {
   function clearAll() {
     if (clearing) return;
     cancelAnimationFrame(rafRef.current);
+    introRef.current = false;
     setText("");
     setNote("");
     textInputRef.current?.focus();
-    if (offsetsRef.current.length === 0) return finishClear(); // nothing inked, nothing to fade
+    if (!offsetsRef.current.length || status === "thinking") return finishClear();
     setClearing(true);
     clearTimerRef.current = window.setTimeout(finishClear, 300);
   }
@@ -893,15 +918,16 @@ export default function App() {
     };
   }
 
-  /** The studio's current settings, shaped for the snippet generators. */
-  function snippetParams(): SnippetParams {
+  /** Share, code and export always describe the visible strokes. Colors,
+   * renderer, thickness and playback speed can still change in place. */
+  function snippetParams(rendered: Take): SnippetParams {
     return {
-      engine,
-      text,
-      bias: LEGIBILITY[legibility],
-      legibility,
-      style,
-      seed,
+      engine: rendered.engine,
+      text: rendered.text,
+      bias: LEGIBILITY[rendered.legibility],
+      legibility: rendered.legibility,
+      style: rendered.style,
+      seed: rendered.seed,
       renderer: stroke,
       thickness,
       speed,
@@ -913,10 +939,11 @@ export default function App() {
   /** Copy a link that carries the whole take. Whoever opens it gets this
    * exact line written for them — same settings, same seed, same strokes. */
   async function share() {
-    const url = buildShareUrl(snippetParams());
+    if (!take) return;
+    const url = buildShareUrl(snippetParams(take));
     try {
       await navigator.clipboard.writeText(url);
-      setNote("link copied · opening it writes this exact take");
+      setNote("link copied");
     } catch {
       setNote(url); // no clipboard access: surface the link itself
     }
@@ -929,16 +956,31 @@ export default function App() {
   const stale =
     take !== null &&
     (take.engine !== engine ||
-      take.text !== text ||
+      (take.sample ? text.trim() !== "" : take.text !== text) ||
       take.legibility !== legibility ||
       take.style !== style ||
       (seedMode === "pinned" && take.seed !== seed));
-  // Something to clear, and no generation in flight (a mid-think clear
-  // would race the offsets still streaming out of the worker).
-  const clearable =
-    (text !== "" || offsetsRef.current.length > 0) && !busy && status !== "thinking";
-  const options = styleOptions(descriptor);
-  const styleLabel = options.find((option) => option.id === style)?.label ?? "style";
+  const clearable = !busy && !clearing && (text !== "" || take !== null);
+  const canPlay =
+    !clearing &&
+    offsetsRef.current.length > 0 &&
+    (status === "ready" || status === "writing" || status === "paused");
+  function statusLabel() {
+    if (note) return note;
+    if (status === "thinking") return "thinking…";
+    if (status === "writing") return "writing…";
+    if (status === "paused") return "paused";
+    if (stale) {
+      return (
+        <>
+          <span className="sm:hidden">edited</span>
+          <span className="hidden sm:inline">write to apply changes</span>
+        </>
+      );
+    }
+    return take?.sample ? "sample" : "";
+  }
+
   const fmt = (value: number) => String(Number(value.toFixed(2)));
 
   const swatchBase =
@@ -961,16 +1003,9 @@ export default function App() {
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-7 sm:px-6 sm:py-10">
       <header>
-        {/* The shared letterhead; here the wordmark inside it is the
-            studio's h1. Lowercase as a wordmark, like the rest of the
-            studio's voice; in prose (the guide, this subtitle) the name
-            stays a normal capitalized noun. */}
         <SiteHeader page="studio" />
-        {/* Below the wordmark row, so it can run the full width. */}
-        <p className="mt-1 text-sm text-muted-foreground">
-          a neural network writes your text in ink, entirely in your browser. export the
-          result as SVG, PNG, GIF, or MP4, or generate the same strokes in your own app
-          with the TypeScript, Swift, and Kotlin packages.
+        <p className="mt-2 text-sm text-muted-foreground sm:text-base">
+          turn your words into animated handwriting. entirely in your browser.
         </p>
       </header>
 
@@ -1007,9 +1042,15 @@ export default function App() {
             style={inkShown && { color: "var(--ink)", caretColor: "var(--ink)" }}
             value={text}
             maxLength={descriptor?.maxTextLength ?? 75}
-            onChange={(event) => setText(event.target.value)}
+            onChange={(event) => {
+              introRef.current = false;
+              if (take?.sample) finishClear();
+              if (!busy) setNote("");
+              setText(event.target.value);
+            }}
             onKeyDown={(event) => event.key === "Enter" && !busy && write()}
-            placeholder="type something to write…"
+            placeholder="type your text…"
+            aria-label="text to write"
             autoComplete="off"
             autoCorrect="off"
             autoCapitalize="off"
@@ -1044,9 +1085,9 @@ export default function App() {
               empty tap can tell "focus the line" from "wag the pen". */}
           <Button
             variant="outline"
-            className="relative rounded-full border-0 bg-card/90 shadow-sm dark:bg-muted/90 dark:hover:bg-[oklch(0.32_0.012_70)]"
+            className="relative cursor-pointer rounded-full border-0 bg-card/90 px-4 shadow-sm dark:bg-muted/90 dark:hover:bg-[oklch(0.32_0.012_70)]"
             onMouseDown={(event) => event.preventDefault()}
-            onClick={write}
+            onClick={() => write()}
             disabled={busy}
             title={
               stale && !busy
@@ -1078,13 +1119,8 @@ export default function App() {
               clearing && "opacity-0",
             )}
           />
-          {/* Pre-mixed takes on the blank paper: each chip is a swatch of
-              its own mix (its text in its ink on its paper), and one tap
-              writes it. Gone the moment there's a take or a first keystroke
-              — the paper belongs to the user's words — and back after
-              clear. Disabled, not hidden, while the model loads: something
-              to look forward to on the empty paper. */}
-          {take === null && text === "" && (
+          {/* Clearing the paper reveals the other preset mixes. */}
+          {take === null && text === "" && !busy && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-4">
               <span className="text-xs text-muted-foreground">…or try one of these</span>
               <div className="flex flex-wrap items-center justify-center gap-2">
@@ -1092,11 +1128,10 @@ export default function App() {
                   <button
                     key={preset.text}
                     type="button"
-                    disabled={busy}
                     onClick={() => tryPreset(preset)}
                     title={`write "${preset.text}" in this mix`}
                     className={cn(
-                      "cursor-pointer rounded-full border border-black/10 px-3 py-1.5 text-xs shadow-xs transition hover:shadow-sm disabled:opacity-50",
+                      "cursor-pointer rounded-full border border-black/10 px-3 py-1.5 text-xs shadow-xs transition hover:shadow-sm",
                       // No paper: the chip is the card itself, so the ink
                       // adapts per theme (true blue can't read on the night
                       // card) — same legibleOn treatment as the typed line.
@@ -1119,66 +1154,57 @@ export default function App() {
             </div>
           )}
         </div>
-        <div className="flex h-12 items-center gap-3 px-3 pb-1">
+        <div className="flex h-14 items-center gap-2 px-3 pb-2 max-[360px]:gap-1.5 sm:gap-3 sm:px-4">
           {/* In flow, unlike the right trio: its unroll pushes the status
               text along for the ride (a welcome nudge for text, where it
               would be displacement for a button target). */}
-          {(status === "ready" || status === "writing" || status === "paused") &&
-            offsetsRef.current.length > 0 && (
-              <Button
-                variant="outline"
-                className={chipClass}
-                title={status === "writing" ? "pause" : "play"}
-                aria-label={status === "writing" ? "pause" : "play"}
-                onClick={togglePlayback}
-              >
-                {status === "writing" ? <PauseIcon /> : <PlayIcon />}
-                <ChipLabel>{status === "writing" ? "pause" : "play"}</ChipLabel>
-              </Button>
-            )}
+          {canPlay && (
+            <Button
+              variant="outline"
+              className={chipClass}
+              title={status === "writing" ? "pause" : "play"}
+              aria-label={status === "writing" ? "pause" : "play"}
+              onClick={togglePlayback}
+            >
+              {status === "writing" ? <PauseIcon /> : <PlayIcon />}
+              <ChipLabel>{status === "writing" ? "pause" : "play"}</ChipLabel>
+            </Button>
+          )}
           <p
             role="status"
             className={cn(
-              "min-w-0 flex-1 truncate text-sm",
+              "min-w-0 flex-1 truncate text-xs sm:text-sm",
               status === "error" ? "text-destructive" : "text-muted-foreground",
             )}
           >
-            {note ||
-              (status === "thinking"
-                ? "thinking…"
-                : status === "writing"
-                  ? "writing…"
-                  : status === "paused"
-                    ? "paused"
-                    : "")}
+            {statusLabel()}
           </p>
-          {(status === "ready" || status === "writing" || status === "paused") &&
-            offsetsRef.current.length > 0 && (
-              <>
-                <div className={chipSlotClass}>
-                  <Button
-                    variant="outline"
-                    className={chipRightClass}
-                    title="copy a link that writes this take"
-                    aria-label="share this take"
-                    onClick={share}
-                  >
-                    <Share2Icon />
-                    <ChipLabel>share</ChipLabel>
-                  </Button>
-                </div>
-                <CodeDialog
-                  params={snippetParams()}
-                  platform={platform}
-                  onPlatformChange={setPlatform}
-                />
-                <ExportDialog
-                  text={text}
-                  getOffsets={() => offsetsRef.current}
-                  getStyle={exportStyle}
-                />
-              </>
-            )}
+          {take && canPlay && (
+            <>
+              <div className={chipSlotClass}>
+                <Button
+                  variant="outline"
+                  className={chipRightClass}
+                  title="copy a link that writes this take"
+                  aria-label="share this take"
+                  onClick={share}
+                >
+                  <Share2Icon />
+                  <ChipLabel>share</ChipLabel>
+                </Button>
+              </div>
+              <CodeDialog
+                params={snippetParams(take)}
+                platform={platform}
+                onPlatformChange={setPlatform}
+              />
+              <ExportDialog
+                text={take.text}
+                getOffsets={() => offsetsRef.current}
+                getStyle={exportStyle}
+              />
+            </>
+          )}
         </div>
       </div>
 
@@ -1197,19 +1223,21 @@ export default function App() {
             corner to corner; open, the trigger is just the header row and
             the tint stops at the divider (square bottom corners there). */}
         <CollapsibleTrigger className="group flex w-full cursor-pointer items-center gap-3 rounded-2xl px-4 py-3 text-sm transition-colors hover:bg-foreground/5 data-panel-open:rounded-b-none">
+          <SlidersHorizontalIcon className="size-4" aria-hidden />
           <span className="font-medium">options</span>
           {/* The collapsed state's whole job: a one-line readout of the
               settings. Open, the full controls say the same thing, so the
               readout fades away on the panel's own 200ms clock. */}
-          <span className="settings-readout min-w-0 flex-1 truncate text-left text-xs text-muted-foreground transition-opacity duration-200 group-data-panel-open:opacity-0">
-            {descriptor?.label ?? "loading…"} · {styleLabel} · {stroke} ·{" "}
+          <span className="min-w-0 flex-1 truncate text-left text-xs text-muted-foreground transition-opacity duration-200 group-data-panel-open:opacity-0">
+            {descriptor?.label ?? "loading…"} · {stroke}{" "}
             <span
               className="inline-block size-[11px] rounded-full border border-foreground/20 bg-foreground align-[-1.5px]"
               style={color ? { background: color } : undefined}
               aria-hidden
             />{" "}
-            · legibility {legibility} · thickness {fmt(thickness)}× · speed {fmt(speed)}× ·
-            seed {seed}
+            <span className="hidden sm:inline">
+              · {fmt(thickness)}× thickness · {fmt(speed)}× speed
+            </span>
           </span>
           <ChevronDownIcon
             className="size-4 shrink-0 text-muted-foreground transition-transform group-data-panel-open:rotate-180"
@@ -1218,7 +1246,7 @@ export default function App() {
         </CollapsibleTrigger>
         <CollapsibleContent>
           <div className="border-t px-4 pt-3.5 pb-4">
-            <div className="grid gap-x-10 gap-y-3.5 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-x-10 gap-y-3.5 sm:grid-cols-2">
               <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
                 <span className="w-16 shrink-0">model</span>
                 <Segmented
@@ -1230,10 +1258,6 @@ export default function App() {
                   value={engine}
                   onChange={switchEngine}
                 />
-              </div>
-              <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
-                <span className="w-16 shrink-0">style</span>
-                <StylePicker options={options} value={style} onChange={setStyle} />
               </div>
               <div className="flex items-center gap-3 text-sm text-muted-foreground">
                 <span className="w-16 shrink-0">legibility</span>
@@ -1287,11 +1311,8 @@ export default function App() {
                   onChange={setStroke}
                 />
               </div>
-              {/* Eight fixed-size swatches only fit beside their label in a
-                  full-width (md) grid column; below that each palette takes
-                  a whole row, and on phones the swatches shrink a step so
-                  the label still fits. */}
-              <div className="flex items-center gap-3 text-sm text-muted-foreground sm:col-span-2 md:col-span-1">
+              {/* On the narrowest screens, let the palettes wrap below their labels. */}
+              <div className="flex items-center gap-3 text-sm text-muted-foreground max-[370px]:flex-wrap sm:col-span-2 md:col-span-1">
                 <span className="w-16 shrink-0">ink</span>
                 <div
                   role="radiogroup"
@@ -1329,7 +1350,7 @@ export default function App() {
                   />
                 </div>
               </div>
-              <div className="flex items-center gap-3 text-sm text-muted-foreground sm:col-span-2 md:col-span-1">
+              <div className="flex items-center gap-3 text-sm text-muted-foreground max-[370px]:flex-wrap sm:col-span-2 md:col-span-1">
                 <span className="w-16 shrink-0">paper</span>
                 <div
                   role="radiogroup"
@@ -1416,62 +1437,26 @@ export default function App() {
         </CollapsibleContent>
       </Collapsible>
 
-      {/* Two doors below the options: the gallery and the developer guide.
-          Deliberately NOT paper — the studio's cards are opaque and raised
-          by shadow, so these are the opposite: hairline-bordered tiles,
-          transparent to the desk's grain, picking up a card surface only
-          under the pointer (the chips' quiet-until-touched manner). They
-          read as wayfinding off the desk rather than more studio. */}
-      <div className="grid gap-5 sm:grid-cols-2">
-        {(
-          [
-            {
-              href: "#/uses",
-              title: "what it's for",
-              blurb:
-                "hello moments · signed agreements · handwritten postscripts · notes in games",
-            },
-            {
-              href: "#/build",
-              title: "build with it",
-              blurb:
-                "TypeScript, Swift, and Kotlin packages · weights included · no servers, no keys",
-            },
-          ] as const
-        ).map((door) => (
-          <a
-            key={door.href}
-            href={door.href}
-            className="group flex min-h-28 flex-col justify-between gap-3 rounded-2xl border border-foreground/10 p-5 transition hover:bg-card hover:shadow-xs dark:hover:bg-muted/40"
-          >
-            <span className="flex items-center justify-between gap-3">
-              <span className="font-heading font-medium">{door.title}</span>
-              <ArrowRightIcon
-                className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5"
-                aria-hidden
-              />
-            </span>
-            <span className="text-xs text-muted-foreground">{door.blurb}</span>
-          </a>
-        ))}
-      </div>
+      {descriptor?.id === engine && !busy && (
+        <StylePicker engine={descriptor} value={style} onChange={chooseStyle} />
+      )}
 
-      {/* The lineage line, moved out of the header: fine print under the
-          two doors, a colophon rather than a claim the masthead makes. */}
-      <p className="-mt-2 text-xs text-muted-foreground">
-        based on{" "}
-        <a
-          className="underline underline-offset-2 hover:text-foreground"
-          href="https://arxiv.org/abs/1308.0850"
-          target="_blank"
-          rel="noreferrer"
-        >
-          Generating Sequences with Recurrent Neural Networks
-        </a>{" "}
-        (Graves, 2013)
-      </p>
-
-      <SiteFooter page="studio" onThemeApply={refit} />
+      <SiteFooter
+        onThemeApply={refit}
+        lead={
+          <>
+            based on{" "}
+            <a
+              className="underline underline-offset-2 hover:text-foreground"
+              href="https://arxiv.org/abs/1308.0850"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Graves’ 2013 paper
+            </a>
+          </>
+        }
+      />
     </main>
   );
 }

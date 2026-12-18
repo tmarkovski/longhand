@@ -217,7 +217,7 @@ export default function UsesPage() {
         </p>
       </Section>
 
-      <SiteFooter page="uses" />
+      <SiteFooter />
 
       <Dialog open={codeItem !== null} onOpenChange={(open) => !open && setCodeItem(null)}>
         {codeItem !== null && (

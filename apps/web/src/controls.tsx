@@ -3,7 +3,7 @@ import { CoffeeIcon, MonitorIcon, MoonIcon, SunIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { REPO_URL } from "./snippets.js";
 
-/** The paper's action chips (play, share, code, export): icon circles that
+/** The paper's action chips (play, share, code, clear): icon circles that
  * unroll into a labeled pill under the pointer or keyboard focus — the
  * animation lives in styles.css (.chip / .chip-label). Raised off the paper
  * by shadow rather than drawn with a border, the same language as the paper
@@ -108,7 +108,7 @@ export function Segmented<T extends string>({
           role="radio"
           aria-checked={option.value === value}
           className={cn(
-            "relative cursor-pointer rounded-full px-3 py-1 text-xs transition-colors max-sm:flex-1",
+            "relative cursor-pointer rounded-full px-3 py-1 text-xs transition-colors max-[370px]:px-2 max-sm:flex-1",
             option.value === value
               ? "text-primary-foreground"
               : "text-muted-foreground hover:text-foreground",
@@ -124,19 +124,6 @@ export function Segmented<T extends string>({
 
 export const COFFEE_URL = "https://buymeacoffee.com/codewithtm";
 
-function FooterLink({ href, children }: { href: string; children: ReactNode }) {
-  const external = href.startsWith("http");
-  return (
-    <a
-      className="whitespace-nowrap py-1 underline underline-offset-2 hover:text-foreground"
-      href={href}
-      {...(external ? { target: "_blank", rel: "noreferrer" } : {})}
-    >
-      {children}
-    </a>
-  );
-}
-
 /** The GitHub mark (lucide dropped its brand icons), inheriting text color
  * like a lucide icon would. Path from GitHub's own octicons (MIT). */
 function GithubMark({ className }: { className?: string }) {
@@ -147,10 +134,10 @@ function GithubMark({ className }: { className?: string }) {
   );
 }
 
-/** The pages, as the footer names them; each page links to the others. */
+/** Each page links to the others in the letterhead. */
 const PAGE_LINKS = [
   { page: "studio", href: "#/", label: "studio" },
-  { page: "uses", href: "#/uses", label: "what it's for" },
+  { page: "uses", href: "#/uses", label: "examples" },
   { page: "build", href: "#/build", label: "build with it" },
 ] as const;
 
@@ -241,19 +228,13 @@ function useGithubStars(): string | null {
   return stars;
 }
 
-/** The letterhead all pages share: the wordmark on the left, the other
- * pages and the support links on the right — the footer's voice lifted to
- * the top of the page. On the studio the wordmark is the page's h1; on
- * the other pages it shrinks into a link home (their own titles keep the
- * h1) and replaces the old one-off back-to-the-studio links. The row
- * wraps on narrow screens; ml-auto keeps the nav right-aligned even when
- * it drops to its own line. */
+/** Keep page navigation and the repo in the header, support and theme in the footer. */
 export function SiteHeader({ page }: { page: (typeof PAGE_LINKS)[number]["page"] }) {
   const stars = useGithubStars();
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
       {page === "studio" ? (
-        <h1 className="font-heading text-2xl font-medium tracking-tight italic">longhand</h1>
+        <h1 className="font-heading text-2xl font-medium tracking-tight italic sm:text-3xl">longhand</h1>
       ) : (
         <a
           className="font-heading text-lg font-medium tracking-tight italic transition-colors hover:text-primary"
@@ -262,74 +243,46 @@ export function SiteHeader({ page }: { page: (typeof PAGE_LINKS)[number]["page"]
           longhand
         </a>
       )}
-      <nav aria-label="site" className="ml-auto flex items-center gap-4">
+      <nav aria-label="site" className="ml-auto flex items-center gap-3 sm:gap-5">
         {PAGE_LINKS.filter((link) => link.page !== page).map((link) => (
           <a
             key={link.page}
-            className="py-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
+            className="py-2 text-xs text-muted-foreground transition-colors hover:text-foreground sm:text-sm"
             href={link.href}
           >
             {link.label}
           </a>
         ))}
-        <span className="flex items-center gap-2">
-          <HeaderChip href={COFFEE_URL} label="buy me a coffee">
-            <CoffeeIcon className="size-4 shrink-0" aria-hidden />
-          </HeaderChip>
-          <HeaderChip href={REPO_URL} label="star on github">
-            {/* The chip is row-reversed, so DOM order runs right-to-left:
-                the count first (far right), then the mark — reading as
-                mark-then-count, the badge convention. Physical padding
-                doesn't flip with flex order, so pl-1 is the gap between
-                them. */}
-            {stars !== null && <span className="pl-1">{stars}</span>}
-            <GithubMark className="size-4 shrink-0" />
-          </HeaderChip>
-        </span>
+        <HeaderChip href={REPO_URL} label="star on github">
+          {stars !== null && <span className="pl-1">{stars}</span>}
+          <GithubMark className="size-4 shrink-0" />
+        </HeaderChip>
       </nav>
     </div>
   );
 }
 
-/** The footer all pages share: page links on the left, an icon cluster —
- * the repo and the theme toggle — on the right. `lead` is a page's own
- * closing words, on their own line above the links (the guide keeps its
- * weights note there) so a disclaimer doesn't read as part of the nav. */
 export function SiteFooter({
-  page,
   lead,
   onThemeApply,
 }: {
-  page: (typeof PAGE_LINKS)[number]["page"];
   lead?: ReactNode;
   onThemeApply?: () => void;
 }) {
   return (
-    <footer className="flex flex-col gap-1 text-xs text-muted-foreground">
-      {lead !== undefined && <p>{lead}</p>}
-      <div className="flex items-center justify-between gap-3">
-        <span>
-          {PAGE_LINKS.filter((link) => link.page !== page).map((link) => (
-            <span key={link.page}>
-              <FooterLink href={link.href}>{link.label}</FooterLink>
-              {" · "}
-            </span>
-          ))}
-          <FooterLink href={COFFEE_URL}>buy me a coffee</FooterLink>
-        </span>
-        <span className="flex shrink-0 items-center gap-0.5">
-          <a
-            className="rounded-full p-1.5 transition-colors hover:text-foreground"
-            href={REPO_URL}
-            target="_blank"
-            rel="noreferrer"
-            aria-label="source on GitHub"
-            title="source on GitHub"
-          >
-            <GithubMark className="size-3.5" />
-          </a>
-          <ThemeToggle onApply={onThemeApply} />
-        </span>
+    <footer className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 border-t pt-4 text-xs text-muted-foreground">
+      {lead !== undefined && <p className="min-w-40 flex-1">{lead}</p>}
+      <div className="ml-auto flex items-center gap-3">
+        <a
+          href={COFFEE_URL}
+          target="_blank"
+          rel="noreferrer"
+          className="flex items-center gap-1.5 py-2 transition-colors hover:text-foreground"
+        >
+          <CoffeeIcon className="size-4" aria-hidden />
+          buy me a coffee
+        </a>
+        <ThemeToggle onApply={onThemeApply} />
       </div>
     </footer>
   );

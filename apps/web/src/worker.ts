@@ -87,7 +87,7 @@ const SPECS: Record<EngineId, EngineSpec> = {
 };
 
 const loaded = new Map<EngineId, Promise<LoadedEngine>>();
-let jobId = 0;
+let activeJob: number | null = null;
 
 function load(id: EngineId): Promise<LoadedEngine> {
   let pending = loaded.get(id);
@@ -124,7 +124,7 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
   const request = event.data;
 
   if (request.type === "engine") {
-    ++jobId; // a pending write for the old engine should stop streaming
+    activeJob = null; // a pending write for the old engine should stop streaming
     try {
       await activate(request.engine);
     } catch (error) {
@@ -134,21 +134,20 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
   }
 
   if (request.type !== "write") return;
-  const current = ++jobId;
+  const { jobId } = request;
+  activeJob = jobId;
   try {
     const runtime = await load(request.engine);
-    if (current !== jobId) return;
+    if (jobId !== activeJob) return;
 
     const writer = runtime.engine.writer(request.text, {
       bias: request.bias,
       style: request.style,
       seed: request.seed,
     });
-    post({ type: "start", jobId: current });
-
     const stepBudget = runtime.stepsPerCharacter * Math.max(request.text.length, 4);
     let produced = 0;
-    while (!writer.done && produced < stepBudget && current === jobId) {
+    while (!writer.done && produced < stepBudget && jobId === activeJob) {
       const batch: Array<[number, number, number]> = [];
       for (let i = 0; i < 16 && produced < stepBudget; i++) {
         const offset = writer.step();
@@ -156,12 +155,12 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         batch.push([offset[0], offset[1], offset[2]]);
         produced++;
       }
-      if (batch.length > 0) post({ type: "offsets", jobId: current, batch });
+      if (batch.length > 0) post({ type: "offsets", jobId, batch });
       // Yield so a newer request can preempt between batches.
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
-    if (current === jobId) post({ type: "done", jobId: current });
+    if (jobId === activeJob) post({ type: "done", jobId });
   } catch (error) {
-    post({ type: "error", message: String(error) });
+    post({ type: "error", jobId, message: String(error) });
   }
 };

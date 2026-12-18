@@ -1,11 +1,12 @@
 /**
  * Headless smoke test: verifies the boot defaults (calligrapher engine,
- * style 2, ribbon stroke, empty focused text line), types and writes with both
+ * style 2, ribbon stroke, animated sample, empty focused text line), types and writes with both
  * engines and stroke types, replays, restyles, locks a seed, reads the code
  * dialog's snippets, opens the build page, replays a share link both live
  * and from a cold load, and checks ink actually lands on the canvas with
- * no console errors. Along the way it watches the write button's stale-take
- * dot: on when a generative setting (model, style, legibility, text, locked
+ * no console errors. It also checks style changes write immediately and
+ * pending edits never leak into a share link or snippet. It watches the write button's stale-take
+ * dot: on when a generative setting (model, legibility, text, locked
  * seed) drifts from the rendered line, off after a write or when the
  * setting drifts back, never for in-place restyles (ink, thickness,
  * stroke, paper, speed).
@@ -17,7 +18,7 @@ import { chromium } from "playwright";
 const baseUrl = process.argv[2] ?? "http://localhost:5199";
 const screenshotPath = process.argv[3] ?? "smoke.png";
 
-const browser = await chromium.launch();
+const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL });
 // The share button round-trips through the real clipboard.
 const context = await browser.newContext({
   viewport: { width: 1080, height: 720 },
@@ -57,8 +58,7 @@ async function inkPixels() {
   });
 }
 
-// Model load enables the write button. (The style-picker trigger is also a
-// button and never disables, so target the write button by text.)
+// Model load enables the write button.
 const waitForIdle = () =>
   page.waitForFunction(
     () =>
@@ -77,10 +77,40 @@ await waitForIdle();
 // The line starts empty with the caret already on it (fine-pointer devices
 // get autofocus), so the whole desktop flow is: load, type, Enter. Typing
 // through the keyboard proves the focus, not just the field.
-const textBox = page.getByPlaceholder("type something to write…");
+const textBox = page.getByRole("textbox", { name: "text to write" });
 if ((await textBox.inputValue()) !== "") fail("text box should start empty");
 if (!(await textBox.evaluate((el) => el === document.activeElement)))
   fail("text box should be focused on load");
+
+const play = page.getByRole("button", { name: "play", exact: true });
+const clearButton = page.getByRole("button", { name: "clear", exact: true });
+const button = (name) => page.getByRole("button", { name, exact: true });
+const expectStyle = async (name) => {
+  if ((await button(name).getAttribute("aria-pressed")) !== "true")
+    fail(`expected ${name} to be selected`);
+};
+await play.waitFor();
+if ((await inkPixels()) < 1000) fail("intro never drew the sample");
+await expectStyle("style 2");
+await button("export").click();
+await page.getByRole("heading", { name: "export" }).waitFor();
+await page.keyboard.press("Escape");
+await page.getByRole("dialog").waitFor({ state: "detached" });
+
+// Switching quickly and starting to type must retire the earlier samples.
+await button("style 6").click();
+await button("style 9").click();
+await expectStyle("style 9");
+await textBox.fill("my line");
+if ((await inkPixels()) !== 0) fail("typing should clear the intro");
+await clearButton.click();
+await button("style 2").click();
+await play.waitFor();
+await expectStyle("style 2");
+if ((await textBox.inputValue()) !== "") fail("preview filled the writing field");
+if ((await inkPixels()) < 1000) fail("choosing a style should draw the sample");
+await clearButton.click();
+await button("thank you so much").waitFor();
 
 // An empty write is a nudge, not an error: unfocused, it aims the caret at
 // the line; with the caret already there (the button never steals focus),
@@ -96,7 +126,6 @@ if ((await page.locator(".pen-wiggle").count()) !== 1)
 // The clear X is invisible (faded out and disabled) on a blank studio,
 // wakes with typed text, blanks the line with one tap — keeping the caret
 // on it — then hides again.
-const clearButton = page.getByRole("button", { name: "clear", exact: true });
 if (!(await clearButton.isDisabled())) fail("clear X should be hidden on a blank studio");
 await page.keyboard.type("a line of ink, thinking as it goes");
 if (!(await clearButton.isEnabled())) fail("typing should wake the clear X");
@@ -114,8 +143,7 @@ const expectDot = async (want, label) => {
 };
 await expectDot(false, "before the first take");
 
-// Every control besides the text row lives in a collapsed options panel;
-// open it once and leave it open for the whole run.
+// Open the fine controls and leave them open for the run.
 await page.getByRole("button", { name: /^options/ }).click();
 
 // The model picker is a segmented radio toggle, like stroke and legibility.
@@ -123,29 +151,28 @@ const selectEngine = async (label) => {
   await page.getByRole("radio", { name: label, exact: true }).click();
 };
 
-// The take's seed, read off the options readout (the collapsed one-liner
-// stays in the DOM while the panel is open, just faded to invisible).
-const takeSeed = async () =>
-  (await page.locator(".settings-readout").textContent()).match(/seed (\d+)/)?.[1];
+// The actual seed field stays in the options panel.
+const takeSeed = async () => {
+  const options = page.getByRole("button", { name: /^options/ });
+  if ((await options.getAttribute("aria-expanded")) === "false") await options.click();
+  return page.getByLabel("seed", { exact: true }).inputValue();
+};
 
 // Boot defaults: calligrapher engine, style 2, ribbon stroke.
 const calligrapherChecked = await page
   .getByRole("radio", { name: "calligrapher", exact: true })
   .getAttribute("aria-checked");
 if (calligrapherChecked !== "true") fail("default model is not calligrapher");
-const bootStyle = await page.locator(".style-picker-trigger").getAttribute("aria-label");
-if (bootStyle !== "handwriting style: style 2")
-  fail(`default style is "${bootStyle}", expected style 2`);
+await expectStyle("style 2");
 const ribbonChecked = await page
   .getByRole("radio", { name: "ribbon", exact: true })
   .getAttribute("aria-checked");
 if (ribbonChecked !== "true") fail("default stroke is not ribbon");
 
 // Write with the boot defaults — Enter in the text line presses write.
-// Generation completes before the pen animates, so the wait covers a full
-// generate + partial replay.
+// The play button appears when the animation is finished.
 await textBox.press("Enter");
-await page.waitForTimeout(10_000);
+await play.waitFor();
 const calligrapherRibbonInk = await inkPixels();
 
 // Stroke type: flip the finished line to the pen look and back —
@@ -178,29 +205,30 @@ await waitForIdle();
 // The calligrapher's line is still on the paper but the model pick has
 // drifted from it — the dot says a rewrite is needed to catch up.
 await expectDot(true, "after switching model under a rendered take");
-const gravesStyle = await page.locator(".style-picker-trigger").getAttribute("aria-label");
-if (gravesStyle !== "handwriting style: freehand")
-  fail(`graves default style is "${gravesStyle}", expected freehand`);
+await expectStyle("freehand");
 await writeButton.click();
-await page.waitForTimeout(10_000);
+await play.waitFor();
 const freehandInk = await inkPixels();
 await expectDot(false, "after the freehand write");
 
-// Styled write (uses the baked primed state), via the preview picker.
-// Every write draws a fresh seed, so the readout's seed should change.
-await page.click(".style-picker-trigger");
-await page.getByRole("option", { name: "style 3", exact: true }).click();
-await expectDot(true, "after picking a new style");
-await writeButton.click();
-await page.waitForTimeout(18_000);
+// Both the featured buttons and the full picker write the current
+// text immediately. A comparison should keep the previous seed.
+const beforeStyle = await takeSeed();
+await button("style 2").click();
+await expectStyle("style 2");
+await button("browse all 14").click();
+await page.getByRole("option", { name: "style 10", exact: true }).click();
+await expectStyle("style 10");
+await play.waitFor();
+if ((await takeSeed()) !== beforeStyle) fail("a style preview changed the seed");
 const styledInk = await inkPixels();
 await expectDot(false, "after the styled write");
 if ((await takeSeed()) === seedBeforeReplay)
   fail("write reused the previous seed — every write should reshuffle");
 
-// Ink settings restyle the finished line without a rewrite: pick blue and
+// Ink settings restyle the finished line without a rewrite: pick teal and
 // max thickness, then confirm the repaint kept — and fattened — the ink.
-await page.getByRole("radio", { name: "ink color: blue" }).click();
+await page.getByRole("radio", { name: "ink color: teal" }).click();
 await page.getByLabel("thickness").press("End");
 await page.waitForTimeout(1_000);
 const restyledInk = await inkPixels();
@@ -219,21 +247,31 @@ await waitForIdle();
 await expectDot(true, "after switching back to calligrapher");
 
 // Seed locking: typing a seed closes the chain-link lock, and a write
-// keeps the seed (the options readout carries the take's seed).
+// keeps the seed.
 await page.getByLabel("seed", { exact: true }).fill("12345");
 const lockPressed = await page
   .getByRole("button", { name: "lock seed" })
   .getAttribute("aria-pressed");
 if (lockPressed !== "true") fail("typing a seed did not lock it");
 await writeButton.click();
-await page.waitForTimeout(2_500);
+await play.waitFor();
 if ((await takeSeed()) !== "12345") fail("pinned write did not keep the seed");
 await expectDot(false, "after the pinned write");
 
-// Share copies a #/write link carrying the whole take, seed included.
+// Share and the code panel describe the visible writing, even if the user
+// is already editing the field or adjusting the locked seed for a new take.
+const writtenText = await textBox.inputValue();
+await textBox.fill("the next line");
+await page.getByLabel("seed", { exact: true }).fill("98765");
+await expectDot(true, "while editing a draft");
 await page.getByRole("button", { name: "share this take" }).click();
 const sharedUrl = await page.evaluate(() => navigator.clipboard.readText());
-if (!sharedUrl.includes("#/write?") || !sharedUrl.includes("seed=12345"))
+const sharedParams = new URLSearchParams(new URL(sharedUrl).hash.split("?")[1]);
+if (
+  !sharedUrl.includes("#/write?") ||
+  sharedParams.get("seed") !== "12345" ||
+  sharedParams.get("text") !== writtenText
+)
   fail(`share link looks wrong: ${sharedUrl}`);
 
 // The code dialog (the </> button on the paper, next to export) emits the
@@ -241,7 +279,11 @@ if (!sharedUrl.includes("#/write?") || !sharedUrl.includes("seed=12345"))
 await page.getByRole("button", { name: "use in your app" }).click();
 const codeDialog = page.getByRole("dialog");
 const tsSnippet = await codeDialog.locator("pre").innerText();
-if (!tsSnippet.includes("seed: 12345,") || !tsSnippet.includes("CalligrapherModel"))
+if (
+  !tsSnippet.includes("seed: 12345,") ||
+  !tsSnippet.includes("CalligrapherModel") ||
+  !tsSnippet.includes(writtenText)
+)
   fail("web snippet does not carry the pinned take");
 await codeDialog.getByRole("radio", { name: "Swift" }).click();
 const swiftSnippet = await codeDialog.locator("pre").innerText();
@@ -250,12 +292,15 @@ if (!swiftSnippet.includes("seed: 12345") || !swiftSnippet.includes("import InkC
 await page.keyboard.press("Escape");
 await codeDialog.waitFor({ state: "detached" });
 
+await textBox.fill(writtenText);
+await page.getByLabel("seed", { exact: true }).fill("12345");
+await expectDot(false, "after restoring the rendered settings");
 await page.screenshot({ path: screenshotPath, fullPage: true });
 
 // The platform choice lives in App, not the dialog, so it survives the
 // rewrite that unmounts the dialog while the worker generates.
 await writeButton.click();
-await page.waitForTimeout(2_500);
+await play.waitFor();
 await page.getByRole("button", { name: "use in your app" }).click();
 const swiftChecked = await codeDialog
   .getByRole("radio", { name: "Swift" })
@@ -298,7 +343,7 @@ await page.getByRole("heading", { name: "Build with Longhand" }).waitFor({ timeo
 // off the address bar afterwards.
 const expectSharedTake = async (label) => {
   await waitForIdle();
-  await page.waitForTimeout(10_000);
+  await play.waitFor();
   if ((await textBox.inputValue()) !== "a line of ink, thinking as it goes")
     fail(`${label}: share link did not restore the text`);
   if ((await takeSeed()) !== "12345")
@@ -331,6 +376,26 @@ for (let i = 0; i < 10 && clearedInk !== 0; i++) {
 if (clearedInk !== 0) fail("clear X did not blank the paper");
 if (!(await page.getByRole("button", { name: "clear", exact: true }).isDisabled()))
   fail("clear X should hide after wiping the take");
+
+// A fresh visit on a small screen should fit the controls. With reduced
+// motion the sample is complete immediately, and replay remains available.
+await page.emulateMedia({ reducedMotion: "reduce" });
+await page.setViewportSize({ width: 320, height: 660 });
+await page.reload();
+await play.waitFor();
+if ((await inkPixels()) < 500) fail("reduced-motion sample is blank");
+await button("export").click();
+const exportDialog = page.getByRole("dialog", { name: "export" });
+await exportDialog.waitFor();
+if (await exportDialog.evaluate((dialog) => dialog.scrollWidth > dialog.clientWidth))
+  fail("export dialog overflows at 320px");
+await page.keyboard.press("Escape");
+await exportDialog.waitFor({ state: "detached" });
+await page.getByRole("button", { name: /^options/ }).click();
+const customInk = page.getByLabel("ink color: custom");
+await customInk.waitFor();
+if (await customInk.evaluate((input) => input.getBoundingClientRect().right > innerWidth - 16))
+  fail("ink swatches extend beyond the options panel");
 
 await browser.close();
 
