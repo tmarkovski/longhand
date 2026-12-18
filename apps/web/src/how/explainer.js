@@ -30,17 +30,22 @@ const MAXC = MAX_CHARS;
 const M = 20;
 
 /* ---------------- colours (canvas needs resolved values) ---------------- */
+// The probe lives inside root because root is the .how element that defines
+// these properties; anywhere else they resolve to the inherited text colour.
 const C = {};
+const SANS = '12px "Geist Variable", sans-serif';
+const MONO = '12px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
 const probe = document.createElement('i');
 probe.style.display = 'none';
 root.append(probe);
 const redraws = [];
 function readColors() {
-  for (const k of ['ink', 'mute', 'pen', 'red', 'card', 'line', 'soft', 'bg']) {
+  for (const k of ['ink', 'mute', 'pen', 'red', 'line', 'soft']) {
     probe.style.color = `var(--${k})`;
     C[k] = getComputedStyle(probe).color;
   }
-  C.hot = '#ff8a6b'; C.cold = '#8fb0ff'; C.dink = '#eef0f6';
+  // Pixel work (the activation grids, the training glow) needs channels.
+  C.rgb = { soft: toRgb(C.soft), red: toRgb(C.red), pen: toRgb(C.pen) };
   for (const f of redraws) f();
 }
 
@@ -289,7 +294,7 @@ function makeStrip(el) {
       cells = [...el.querySelectorAll('.ch:not(.more)')];
     }
     if (!r) return;
-    const peak = Math.max(1e-6, run.phiMax || 1);
+    const peak = Math.max(1e-6, r.phi[argmax(r.phi)]);
     cells.forEach((c, i) => {
       const u = i + u0;
       const v = u < r.phi.length ? r.phi[u] : 0;
@@ -306,15 +311,18 @@ function makeStrip(el) {
 
 /* ---------------- players ---------------- */
 const players = [];
+const chevron = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
+// Range inputs paint their filled part from --p (see explainer.css).
+const fillRange = (el) => el.style.setProperty('--p', `${(100 * (el.value - el.min)) / (el.max - el.min || 1)}%`);
 function player(id, o) {
   const host = root.querySelector(`[data-p="${id}"]`);
-  host.insertAdjacentHTML('afterbegin', `<button class="btn" id="${id}-play" type="button">Pause</button><button class="btn ghost" id="${id}-prev" type="button" aria-label="Previous step">‹</button><button class="btn ghost" id="${id}-next" type="button" aria-label="Next step">›</button><input type="range" id="${id}-range" min="0" max="0" value="0" aria-label="Step"><span class="tnum" id="${id}-t"></span>`);
+  host.insertAdjacentHTML('afterbegin', `<button class="pill play" id="${id}-play" type="button">pause</button><button class="pill icon" id="${id}-prev" type="button" aria-label="previous step">${chevron('m15 18-6-6 6-6')}</button><button class="pill icon" id="${id}-next" type="button" aria-label="next step">${chevron('m9 18 6-6-6-6')}</button><input type="range" id="${id}-range" min="0" max="0" value="0" aria-label="step"><span class="count" id="${id}-t"></span>`);
   const p = Object.assign({ t: 0, playing: !reduce, visible: false, wait: 0, drawn: -1, hold: 2, rate: () => 40, ready: () => true }, o);
   const btn = $(id + '-play'), rng = $(id + '-range'), lab = $(id + '-t');
-  const label = () => { btn.textContent = p.playing ? 'Pause' : 'Play'; };
+  const label = () => { btn.textContent = p.playing ? 'pause' : 'play'; };
   p.show = () => {
     const n = p.len();
-    rng.max = Math.max(0, n - 1); rng.value = Math.floor(p.t);
+    rng.max = Math.max(0, n - 1); rng.value = Math.floor(p.t); fillRange(rng);
     lab.textContent = n ? `step ${Math.floor(p.t) + 1} of ${n}` : '';
   };
   p.redraw = () => { const n = p.len(); if (n) { p.t = Math.min(p.t, n - 1); p.draw(Math.floor(p.t)); } p.show(); };
@@ -373,7 +381,7 @@ function drawHero(t) {
   heroStrip(HERO, r);
   const ch = HERO.text[r.am] ?? 'end';
   const q = parseRaw(r.raw, HERO.bias);
-  $('hread').innerHTML = `Input row <b class="mono">(${num(r.x[0])}, ${num(r.x[1])}, ${r.x[2]})</b> · window on <b>“${esc(ch === ' ' ? 'space' : ch)}”</b> · pen-lift chance <b>${(q.eos * 100).toFixed(0)}%</b> · drew <b class="mono">(${num(r.out[0])}, ${num(r.out[1])}, ${r.out[2]})</b>`;
+  $('hread').innerHTML = `reading <b>${ch === ' ' ? 'a space' : ch === 'end' ? 'the end' : `“${esc(ch)}”`}</b> · last move <b class="mono">(${num(r.x[0])}, ${num(r.x[1])})</b> · next move <b class="mono">(${num(r.out[0])}, ${num(r.out[1])})</b> · chance the pen lifts <b>${(q.eos * 100).toFixed(0)}%</b>`;
 }
 function heroOpts() {
   const v = $('hstyle').value;
@@ -384,10 +392,10 @@ const queue = (fn) => { chain = chain.then(() => (dead ? undefined : fn())).catc
 function startHero() {
   if (!cell) return;
   const v = ++heroVer, o = heroOpts();
-  $('hstatus').textContent = 'Running the network…';
+  $('hstatus').textContent = 'running the model…';
   queue(async () => {
     if (v !== heroVer) return;
-    const run = await heroRun(o, () => live() && v === heroVer, (n) => { if (v === heroVer) $('hstatus').textContent = `Running the network: step ${n}`; });
+    const run = await heroRun(o, () => live() && v === heroVer, (n) => { if (v === heroVer) $('hstatus').textContent = `running the model: step ${n}`; });
     if (v !== heroVer) return;
     HERO = run; $('hstatus').textContent = '';
     hp.setPlaying(!reduce); hp.reset();
@@ -396,7 +404,8 @@ function startHero() {
   queueS8();
 }
 $('hform').addEventListener('submit', (e) => { e.preventDefault(); startHero(); });
-$('hbias').addEventListener('input', () => { $('hbiasv').textContent = (+$('hbias').value).toFixed(2); });
+fillRange($('hbias')); fillRange($('s5bias'));
+$('hbias').addEventListener('input', () => { fillRange($('hbias')); $('hbiasv').textContent = (+$('hbias').value).toFixed(2); });
 $('hstyle').addEventListener('change', startHero);
 
 /* ================= 1. recording ================= */
@@ -515,7 +524,7 @@ function drawS2() {
   }
   if (s2stage === 4 && e > 0.5) {
     ctx.save(); ctx.globalAlpha = (e - 0.5) * 2; ctx.setLineDash([4, 4]); ctx.strokeStyle = C.red; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(b.cx, b.cy, b.R, 0, 7); ctx.stroke(); ctx.restore();
-    ctx.fillStyle = C.red; ctx.font = '14px Geist, sans-serif'; ctx.globalAlpha = (e - 0.5) * 2; ctx.fillText('1 = median step', b.cx + b.R + 6, b.cy - b.R * 0.75); ctx.globalAlpha = 1;
+    ctx.fillStyle = C.red; ctx.font = SANS; ctx.globalAlpha = (e - 0.5) * 2; ctx.fillText('1 = median step', b.cx + b.R + 6, b.cy - b.R * 0.75); ctx.globalAlpha = 1;
   }
   for (let i = 0; i < segs.length; i++) {
     const s = clip(segs[i]), lift = S2.eos[i] === 1;
@@ -531,20 +540,20 @@ function drawS2() {
   }
   ctx.globalAlpha = 1;
   if (arrow < 1) { ctx.fillStyle = C.pen; ctx.globalAlpha = 1 - arrow; ctx.beginPath(); for (const s of segs) dot(ctx, s[2], s[3], 1.7); ctx.fill(); ctx.globalAlpha = 1; }
-  const info = [`tablet units · baseline slants ${S2.slopeDeg.toFixed(1)}°`, 'levelled: slant 0°', 'smoothed per stroke', `${S2.d.length} rows of (Δx, Δy, eos)`, `median step ${S2.med.toFixed(1)} units → 1.00`][s2stage];
-  ctx.fillStyle = C.mute; ctx.font = '13px Geist, sans-serif'; ctx.fillText(info, 10, h - 10);
+  const info = [`sensor units · baseline slopes ${S2.slopeDeg.toFixed(1)}°`, 'levelled: slope 0°', 'smoothed per stroke', `${S2.d.length} rows of (Δx, Δy, eos)`, `median step ${S2.med.toFixed(1)} units → 1.00`][s2stage];
+  ctx.fillStyle = C.mute; ctx.font = SANS; ctx.fillText(info, 12, h - 12);
 }
 function s2go(stage) {
   if (!S2 || stage === s2stage) return;
   s2from = s2stage; s2stage = stage; s2k = reduce ? 1 : 0;
-  root.querySelectorAll('#s2segs .btn').forEach((b) => b.setAttribute('aria-pressed', String(+b.dataset.s === stage)));
+  root.querySelectorAll('#s2segs button').forEach((b) => b.setAttribute('aria-pressed', String(+b.dataset.s === stage)));
   root.querySelectorAll('#s2cap p').forEach((p) => { p.hidden = +p.dataset.s !== stage; });
   cancelAnimationFrame(s2anim);
   const t0 = performance.now();
   const step = (now) => { s2k = Math.min(1, (now - t0) / 750); drawS2(); if (s2k < 1) s2anim = requestAnimationFrame(step); };
   if (reduce) drawS2(); else s2anim = requestAnimationFrame(step);
 }
-root.querySelectorAll('#s2segs .btn').forEach((b) => b.addEventListener('click', () => s2go(+b.dataset.s)));
+root.querySelectorAll('#s2segs button').forEach((b) => b.addEventListener('click', () => s2go(+b.dataset.s)));
 
 /* ================= 3. network ================= */
 const np = player('np', { el: $('net'), len: () => (HERO ? HERO.recs.length : 0), rate: () => 8, draw: (t) => drawNet(t) });
@@ -552,8 +561,9 @@ function heat(cv, v) {
   const ctx = cv.getContext('2d'), img = ctx.createImageData(20, 20);
   for (let i = 0; i < 400; i++) {
     const x = Math.max(-1, Math.min(1, v[i])), a = Math.min(1, Math.sqrt(Math.abs(x)) * 1.15);
-    const c = x >= 0 ? [255, 138, 107] : [143, 176, 255];
-    img.data[4 * i] = 28 + (c[0] - 28) * a; img.data[4 * i + 1] = 39 + (c[1] - 39) * a; img.data[4 * i + 2] = 72 + (c[2] - 72) * a; img.data[4 * i + 3] = 255;
+    const c = x >= 0 ? C.rgb.red : C.rgb.pen, z = C.rgb.soft;
+    for (let j = 0; j < 3; j++) img.data[4 * i + j] = z[j] + (c[j] - z[j]) * a;
+    img.data[4 * i + 3] = 255;
   }
   ctx.putImageData(img, 0, 0);
 }
@@ -563,7 +573,7 @@ function drawNet(t) {
   const r = HERO.recs[t], text = HERO.text;
   xrow($('nx'), r.x);
   heat($('nh1'), r.h1); heat($('nh2'), r.h2); heat($('nh3'), r.h3);
-  const a = Math.max(HERO.primerLen, Math.min(r.am - 3, text.length - 6)), peak = HERO.phiMax;
+  const a = Math.max(HERO.primerLen, Math.min(r.am - 3, text.length - 6)), peak = Math.max(1e-6, r.phi[argmax(r.phi)]);
   let html = '';
   for (let u = Math.max(0, a); u < Math.min(text.length + 1, a + 7); u++) {
     const v = u < r.phi.length ? r.phi[u] : 0;
@@ -576,10 +586,10 @@ function drawNet(t) {
   xrow($('nout'), r.out);
 }
 function weightBars() {
-  const parts = [['LSTM 1', ['lstm1_kernel', 'lstm1_bias']], ['LSTM 2', ['lstm2_kernel', 'lstm2_bias']], ['LSTM 3', ['lstm3_kernel', 'lstm3_bias']], ['Window', ['attention_weights', 'attention_biases']], ['Mixture head', ['gmm_weights', 'gmm_biases']]];
+  const parts = [['LSTM 1', ['lstm1_kernel', 'lstm1_bias']], ['LSTM 2', ['lstm2_kernel', 'lstm2_bias']], ['LSTM 3', ['lstm3_kernel', 'lstm3_bias']], ['window', ['attention_weights', 'attention_biases']], ['mixture head', ['gmm_weights', 'gmm_biases']]];
   const rows = parts.map(([n, ks]) => [n, ks.reduce((s, k) => s + A.tensors.get(k).shape.reduce((a, b) => a * b, 1), 0)]);
   const top = Math.max(...rows.map((r) => r[1])), total = rows.reduce((s, r) => s + r[1], 0);
-  $('wbars').innerHTML = rows.map(([n, c]) => `<span>${n}</span><i style="width:${Math.max(0.6, (100 * c) / top)}%"></i><em>${c.toLocaleString('en-US')}</em>`).join('') + `<span>Total</span><span></span><em>${total.toLocaleString('en-US')}</em>`;
+  $('wbars').innerHTML = rows.map(([n, c]) => `<span>${n}</span><i style="width:${Math.max(0.6, (100 * c) / top)}%"></i><em>${c.toLocaleString('en-US')}</em>`).join('') + `<span>total</span><span></span><em>${total.toLocaleString('en-US')}</em>`;
 }
 
 /* ================= 4. window ================= */
@@ -599,12 +609,14 @@ function drawS4(t) {
     const o = off.getContext('2d'); o.setTransform(dpr, 0, 0, dpr, 0, 0);
     o.fillStyle = C.soft; o.fillRect(lab, 0, w - lab - 4, rowsN * rh);
     o.fillStyle = C.red;
+    // Columns meet on device pixels: overlapping translucent ones would band.
+    const snapX = (i) => Math.round((lab + i * cw) * dpr) / dpr;
     for (let i = 0; i < n; i++) for (let u = u0; u < U; u++) {
       const v = u < recs[i].phi.length ? recs[i].phi[u] / HERO.phiMax : 0;
       if (v < 0.02) continue;
-      o.globalAlpha = Math.min(1, Math.pow(v, 0.7)); o.fillRect(lab + i * cw, (u - u0) * rh, Math.ceil(cw) + 0.5, rh);
+      o.globalAlpha = Math.min(1, Math.pow(v, 0.7)); o.fillRect(snapX(i), (u - u0) * rh, snapX(i + 1) - snapX(i), rh);
     }
-    o.globalAlpha = 1; o.fillStyle = C.ink; o.font = '13px "Geist Mono", monospace'; o.textAlign = 'center'; o.textBaseline = 'middle';
+    o.globalAlpha = 1; o.fillStyle = C.ink; o.font = MONO; o.textAlign = 'center'; o.textBaseline = 'middle';
     for (let u = u0; u < U; u++) { const c = u === U - 1 ? '⏎' : HERO.text[u] === ' ' ? '␣' : HERO.text[u]; o.fillStyle = u < HERO.primerLen ? C.mute : C.ink; o.fillText(c, lab / 2, (u - u0 + 0.5) * rh); }
     s4cache = { run: HERO, w, c: C.red, off };
   }
@@ -622,7 +634,7 @@ function drawS4(t) {
     L.ctx.strokeStyle = r.am % 2 ? C.red : C.pen; L.ctx.lineWidth = 2.4; L.ctx.globalAlpha = i <= t ? 1 : 0.18;
     L.ctx.beginPath(); L.ctx.moveTo(T.X(r.ax), T.Y(r.ay)); L.ctx.lineTo(T.X(r.nx), T.Y(r.ny)); L.ctx.stroke();
   }
-  L.ctx.globalAlpha = 1; L.ctx.font = '13px "Geist Mono", monospace'; L.ctx.textAlign = 'center';
+  L.ctx.globalAlpha = 1; L.ctx.font = MONO; L.ctx.textAlign = 'center';
   for (const u in acc) { if (+u >= HERO.text.length || +u < HERO.primerLen) continue; const xs = acc[u]; L.ctx.fillStyle = u % 2 ? C.red : C.pen; L.ctx.fillText(HERO.text[u] === ' ' ? '' : HERO.text[u], T.X(xs.reduce((a, b) => a + b, 0) / xs.length), 12); }
   const r = recs[t];
   L.ctx.strokeStyle = C.ink; L.ctx.lineWidth = 2; L.ctx.beginPath(); L.ctx.arc(T.X(r.nx), T.Y(r.ny), 5, 0, 7); L.ctx.stroke();
@@ -647,9 +659,10 @@ function drawS5(t) {
   const s = Math.min(w, h) / (2 * R), T = { s, X: (x) => w / 2 + (x - r.ax) * s, Y: (y) => h / 2 - (y - r.ay) * s };
   ctx.strokeStyle = C.line; ctx.lineWidth = 1; ctx.beginPath();
   const g = R > 12 ? 5 : 1;
-  for (let v = -Math.ceil(R / g) * g; v <= R; v += g) { ctx.moveTo(T.X(r.ax + v), 0); ctx.lineTo(T.X(r.ax + v), h); ctx.moveTo(0, T.Y(r.ay + v)); ctx.lineTo(w, T.Y(r.ay + v)); }
+  for (let v = 0; v * s <= w / 2; v += g) for (const d of [v, -v]) { ctx.moveTo(T.X(r.ax + d), 0); ctx.lineTo(T.X(r.ax + d), h); }
+  for (let v = 0; v * s <= h / 2; v += g) for (const d of [v, -v]) { ctx.moveTo(0, T.Y(r.ay + d)); ctx.lineTo(w, T.Y(r.ay + d)); }
   ctx.stroke();
-  ctx.fillStyle = C.mute; ctx.font = '13px Geist, sans-serif'; ctx.fillText(`grid: ${g} typical step${g > 1 ? 's' : ''}`, 8, h - 8);
+  ctx.fillStyle = C.mute; ctx.font = SANS; ctx.fillText(`grid: ${g} typical step${g > 1 ? 's' : ''}`, 12, h - 12);
   const past = { recs: HERO.recs.slice(Math.max(0, t - 60), t) };
   drawInk(ctx, T, past, past.recs.length - 1, { dots: 2.2, width: 2, lifts: true });
   drawCloud(ctx, T, r, q, 1.2);
@@ -662,7 +675,7 @@ function drawS5(t) {
   $('s5eos').style.width = (100 * q.eos).toFixed(1) + '%';
   $('s5eost').textContent = `${(100 * q.eos).toFixed(1)}%`;
   const live = q.pi.filter((p) => p > 0).length;
-  $('s5read').innerHTML = `${live} of 20 components above the 1% cut-off. The red dot was drawn at the line’s bias, <b>${HERO.bias.toFixed(2)}</b>; the cloud shows bias <b>${b.toFixed(2)}</b>.`;
+  $('s5read').innerHTML = `<b>${live}</b> of 20 ovals weigh more than 1%, and the rest are ignored. The red dot was picked at the line’s own bias, <b>${HERO.bias.toFixed(2)}</b>; the cloud is drawn at <b>${b.toFixed(2)}</b>.`;
 }
 function s5Pick(kind) {
   if (!HERO) return;
@@ -675,7 +688,7 @@ function s5Pick(kind) {
 $('s5mid').onclick = () => s5Pick('mid');
 $('s5lift').onclick = () => s5Pick('lift');
 $('s5draw').onclick = () => { if (!HERO) return; const r = HERO.recs[Math.floor(s5.t)], q = parseRaw(r.raw, +$('s5bias').value); s5dots = Array.from({ length: 60 }, () => sampleMix(q)); drawS5(Math.floor(s5.t)); };
-$('s5bias').addEventListener('input', () => { $('s5bv').textContent = (+$('s5bias').value).toFixed(2); s5dots = []; drawS5(Math.floor(s5.t)); });
+$('s5bias').addEventListener('input', () => { fillRange($('s5bias')); $('s5bv').textContent = (+$('s5bias').value).toFixed(2); s5dots = []; drawS5(Math.floor(s5.t)); });
 
 /* ================= 6. training ================= */
 const FORCED = new Map();
@@ -687,12 +700,12 @@ function getForced(id, alive) {
 }
 function setS6(id) {
   const v = ++s6ver;
-  $('s6status').textContent = 'Running the forward pass…';
+  $('s6status').textContent = 'scoring the line…';
   queue(async () => {
     const run = await getForced(id, live);
     if (v !== s6ver) return;
     S6 = run; S6.heat = null; $('s6status').textContent = '';
-    $('s6facts').innerHTML = `<div class="fact"><b>${num(run.meanNll)}</b><span>mean loss per step, nats</span></div><div class="fact"><b>${(run.meanNll * (run.recs.length - 1)).toFixed(0)}</b><span>loss for the whole line</span></div>`;
+    $('s6facts').innerHTML = `<div class="fact"><b>${num(run.meanNll)}</b><span>average loss per step</span></div><div class="fact"><b>${num(run.meanNll * (run.recs.length - 1), 0)}</b><span>loss for the whole line</span></div>`;
     s6.reset();
   });
 }
@@ -712,7 +725,7 @@ function s6heat(w, h) {
   const sorted = Array.from(acc).filter((v) => v > 0).sort((a, b) => a - b), top = sorted[Math.floor(sorted.length * 0.985)] || 1;
   const off = document.createElement('canvas'); off.width = W; off.height = H;
   const o = off.getContext('2d'), img = o.createImageData(W, H);
-  const m = toRgb(C.red);
+  const m = C.rgb.red;
   for (let i = 0; i < acc.length; i++) { const a = Math.min(1, Math.sqrt(acc[i] / top)); img.data[4 * i] = m[0]; img.data[4 * i + 1] = m[1]; img.data[4 * i + 2] = m[2]; img.data[4 * i + 3] = 200 * a; }
   o.putImageData(img, 0, 0);
   return off;
@@ -737,8 +750,8 @@ function drawS6(t) {
   for (let i = 0; i < n; i++) { const v = recs[i].nll; i ? L.ctx.lineTo(X(i), Y(v)) : L.ctx.moveTo(X(i), Y(v)); }
   L.ctx.stroke();
   L.ctx.strokeStyle = C.ink; L.ctx.lineWidth = 1.5; L.ctx.beginPath(); L.ctx.moveTo(X(t), 0); L.ctx.lineTo(X(t), L.h); L.ctx.stroke();
-  L.ctx.fillStyle = C.mute; L.ctx.font = '12px Geist, sans-serif'; L.ctx.fillText('loss per step (0 line marked)', 8, 13);
-  $('s6read').innerHTML = `Fed the real row <b class="mono">(${num(r.x[0])}, ${num(r.x[1])}, ${r.x[2]})</b>; the person’s next point (blue) scores a loss of <b>${num(r.nll)}</b> nats${r.ne === 1 ? ', and the pen lifts after it' : ''}.`;
+  L.ctx.fillStyle = C.mute; L.ctx.font = SANS; L.ctx.fillText('loss per step (the line marks 0)', 12, 16);
+  $('s6read').innerHTML = `The person’s next point is the blue dot. Its loss is <b>${num(r.nll)}</b>${r.ne === 1 ? ', and the pen lifts after it' : ''}.`;
 }
 $('s6sample').addEventListener('change', () => setS6(+$('s6sample').value));
 
@@ -769,7 +782,7 @@ const s8 = player('s8', { el: $('s8c'), len: () => (S8 ? S8.f.recs.length + S8.c
 function queueS8() {
   if (!cell) return;
   const v = ++s8ver, id = +$('s8sample').value, o = heroOpts();
-  $('s8status').textContent = 'Replaying the recorded line…';
+  $('s8status').textContent = 'reading the recorded line…';
   queue(async () => {
     if (v !== s8ver) return;
     const f = await getForced(id, live);
@@ -777,7 +790,7 @@ function queueS8() {
     const c = await continueRun(f, o.text, o.bias, o.seed, () => live() && v === s8ver);
     if (v !== s8ver) return;
     S8 = { f, c }; $('s8status').textContent = '';
-    $('s8facts').innerHTML = `<div class="fact"><b>${f.recs.length}</b><span>steps replayed for “${esc(f.text)}”</span></div><div class="fact"><b>${f.diff < 0.001 ? f.diff.toExponential(1) : f.diff.toFixed(4)}</b><span>largest gap between this replay and the 2,483 numbers longhand ships for style ${f.sample.id}</span></div>`;
+    $('s8facts').innerHTML = `<div class="fact"><b>${f.recs.length}</b><span>steps to read “${esc(f.text)}”</span></div><div class="fact"><b>${f.diff.toFixed(5)}</b><span>largest difference between this reading and the 2,483 numbers longhand ships for style ${f.sample.id}</span></div>`;
     s8.reset();
   });
 }
@@ -795,12 +808,12 @@ function drawS8(t) {
     drawCloud(ctx, T, r, parseRaw(r.raw, c.bias));
     nib(ctx, T, r);
     s8strip(c, r);
-    $('s8read').innerHTML = `<b>Writing</b> your text, step ${k + 1} of ${c.recs.length}. The window reads “${esc(c.text)}”.`;
+    $('s8read').innerHTML = `<b>writing</b> your text, step ${k + 1} of ${c.recs.length}. The full text it reads is “${esc(c.text)}”.`;
   } else {
     const r = f.recs[t];
     ctx.fillStyle = C.ink; ctx.beginPath(); dot(ctx, T.X(r.ax), T.Y(r.ay), 3.2); ctx.fill();
     s8strip(c, r);
-    $('s8read').innerHTML = `<b>Replaying</b> the recorded line, step ${t + 1} of ${nF}: inputs are the person’s rows, nothing is sampled.`;
+    $('s8read').innerHTML = `<b>reading</b> the recorded line, step ${t + 1} of ${nF}. Every input is the person’s own row.`;
   }
 }
 $('s8sample').addEventListener('change', queueS8);
@@ -822,8 +835,7 @@ function drawS9() {
     ctx.save(); ctx.setLineDash([2, 5]); ctx.strokeStyle = C.mute; ctx.lineWidth = 1; ctx.beginPath();
     line.strokes.forEach((s, i) => { const nx = line.strokes[i + 1]; if (nx) { const a = s.points[s.points.length - 1], b = nx.points[0]; ctx.moveTo(T.X(a[0]), T.Y(-a[1])); ctx.lineTo(T.X(b[0]), T.Y(-b[1])); } });
     ctx.stroke(); ctx.restore();
-    line.strokes.forEach((s, i) => { ctx.strokeStyle = i % 2 ? C.red : C.pen; ctx.lineWidth = 1.6; ctx.beginPath(); s.points.forEach(([x, y], j) => (j ? ctx.lineTo(T.X(x), T.Y(-y)) : ctx.moveTo(T.X(x), T.Y(-y)))); ctx.stroke(); });
-    ctx.fillStyle = C.mute; ctx.font = '13px Geist, sans-serif'; ctx.textAlign = 'right'; ctx.fillText(`${line.strokes.length} strokes`, cv.clientWidth - 6, 14); }
+    line.strokes.forEach((s, i) => { ctx.strokeStyle = i % 2 ? C.red : C.pen; ctx.lineWidth = 1.6; ctx.beginPath(); s.points.forEach(([x, y], j) => (j ? ctx.lineTo(T.X(x), T.Y(-y)) : ctx.moveTo(T.X(x), T.Y(-y)))); ctx.stroke(); }); }
   // c: polished
   { const cv = $('s9c'), F = fitDown(flat(pol), cv), { ctx } = prep(cv, F.h), T = F.T;
     ctx.strokeStyle = C.pen; ctx.lineWidth = 1.6; pol.strokes.forEach((s) => { ctx.beginPath(); s.points.forEach(([x, y], j) => (j ? ctx.lineTo(T.X(x), T.Y(-y)) : ctx.moveTo(T.X(x), T.Y(-y)))); ctx.stroke(); }); }
@@ -851,7 +863,7 @@ const scheme = matchMedia('(prefers-color-scheme: dark)');
 scheme.addEventListener('change', readColors);
 cleanups.push(() => { ro.disconnect(); mo.disconnect(); scheme.removeEventListener('change', readColors); });
 // Section links scroll in place: a real hash change would leave this route.
-root.querySelectorAll('nav.links a').forEach((a) => a.addEventListener('click', (e) => {
+root.querySelectorAll('.links a').forEach((a) => a.addEventListener('click', (e) => {
   e.preventDefault();
   root.querySelector(a.getAttribute('href'))?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth' });
 }));
@@ -871,15 +883,15 @@ async function fetchBytes(url, onProgress, guess) {
   try {
     SAMPLES = JSON.parse(new TextDecoder().decode(await fetchBytes(samplesUrl, () => {}, 150000)));
     if (dead) return;
-    const opts = SAMPLES.map((s) => `<option value="${s.id}">Style ${s.id}: ${esc(s.text)}</option>`).join('');
+    const opts = SAMPLES.map((s) => `<option value="${s.id}">style ${s.id}: ${esc(s.text)}</option>`).join('');
     for (const id of ['s1sample', 's6sample', 's8sample']) $(id).innerHTML = opts;
     $('s1sample').value = '7'; $('s6sample').value = '1'; $('s8sample').value = '1';
     $('hstyle').insertAdjacentHTML('beforeend', opts);
     setS1(7); setS2();
     const mb = (b) => (b / 1048576).toFixed(1);
-    const bytes = await fetchBytes(modelUrl, (g, t) => { if (!dead) $('hstatus').textContent = `Loading the weights: ${mb(g)} of ${mb(t)} MB`; }, 3800000);
+    const bytes = await fetchBytes(modelUrl, (g, t) => { if (!dead) $('hstatus').textContent = `loading the weights: ${mb(g)} of ${mb(t)} MB`; }, 3800000);
     if (dead) return;
-    $('hstatus').textContent = 'Unpacking 3.6 million weights…';
+    $('hstatus').textContent = 'unpacking 3.6 million weights…';
     await tick();
     A = parseModelAssets(bytes.buffer);
     cell = new Cell(A);
@@ -891,7 +903,7 @@ async function fetchBytes(url, onProgress, guess) {
   } catch (e) {
     if (dead) return;
     console.error(e);
-    $('hstatus').textContent = 'The model could not load: ' + e.message;
+    $('hstatus').textContent = 'the model could not load: ' + e.message;
   }
 })();
 
