@@ -138,6 +138,7 @@ function GithubMark({ className }: { className?: string }) {
 const PAGE_LINKS = [
   { page: "studio", href: "#/", label: "studio" },
   { page: "uses", href: "#/uses", label: "examples" },
+  { page: "how", href: "#/how", label: "how it works" },
   { page: "build", href: "#/build", label: "build with it" },
 ] as const;
 

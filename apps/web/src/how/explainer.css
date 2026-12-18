@@ -1,0 +1,417 @@
+/* The "how it works" explainer, in the site's own type scale, surfaces and
+   controls. The markup is plain HTML driven by explainer.js, so instead of
+   class lists the shared look is applied here, from the same utilities the
+   other pages use (Section, UseCaseCard, Segmented, Slider, the options
+   tray). Everything is scoped under .how. */
+@reference "../styles.css";
+
+.how {
+  --ink: var(--foreground);
+  --mute: var(--muted-foreground);
+  --pen: var(--primary);
+  --line: var(--border);
+  --soft: var(--muted);
+  /* The studio's one red: the "settings changed" dot on the write button. */
+  --red: oklch(0.55 0.17 29);
+  @apply flex flex-col gap-8;
+}
+.dark .how {
+  --red: oklch(0.7 0.15 29);
+}
+
+/* ---- type ---- */
+.how section {
+  @apply flex scroll-mt-6 flex-col gap-3;
+}
+.how h2 {
+  @apply font-heading text-lg font-semibold tracking-tight;
+}
+.how h3 {
+  @apply font-medium;
+}
+.how h4 {
+  @apply mb-1.5 flex justify-between gap-2 text-xs text-muted-foreground;
+}
+.how p {
+  @apply text-sm text-muted-foreground;
+}
+.how h3 + p {
+  @apply mt-1;
+}
+.how p.note {
+  @apply text-xs;
+}
+.how a {
+  @apply underline underline-offset-2 hover:text-foreground;
+}
+.how code,
+.how .mono {
+  @apply font-mono text-xs;
+}
+.how output {
+  @apply text-xs text-foreground tabular-nums;
+}
+.how .eq {
+  @apply overflow-x-auto rounded-2xl bg-[oklch(0.93_0.012_85)] px-5 py-3.5 font-heading leading-relaxed whitespace-nowrap text-foreground shadow-sm dark:bg-[oklch(0.235_0.012_70)];
+}
+.how .eq small {
+  @apply font-sans text-xs text-muted-foreground;
+}
+
+/* ---- surfaces: the gallery's tan card holding a sheet of paper ---- */
+.how .card {
+  @apply flex min-w-0 flex-col gap-3 rounded-2xl bg-[oklch(0.93_0.012_85)] p-4 shadow-sm dark:bg-[oklch(0.235_0.012_70)];
+}
+.how .paper {
+  @apply relative min-w-0 overflow-hidden rounded-xl bg-card shadow-xs;
+}
+.how canvas {
+  @apply block w-full;
+}
+.how .stage {
+  @apply relative;
+}
+.how .status {
+  @apply pointer-events-none absolute inset-0 grid place-items-center p-3 text-center text-xs text-muted-foreground;
+}
+.how .status:empty {
+  display: none;
+}
+.how .parts {
+  @apply grid gap-4 sm:grid-cols-3;
+}
+.how .parts .card {
+  @apply gap-1.5;
+}
+.how .links {
+  @apply mt-auto flex flex-wrap gap-x-3 pt-1 text-xs text-muted-foreground;
+}
+.how .links a {
+  @apply py-1 transition-colors;
+}
+.how .pair,
+.how .steps {
+  @apply grid gap-4 sm:grid-cols-2;
+}
+.how .pair svg {
+  @apply block h-auto w-full;
+}
+.how .steps .paper {
+  @apply flex h-32 items-center px-2;
+}
+.how .ink9 {
+  @apply w-full px-2 text-primary;
+}
+.how .ink9 svg {
+  @apply block h-auto max-h-28 w-full;
+}
+
+/* ---- the key ---- */
+.how .key {
+  @apply grid grid-cols-[3.5rem_minmax(0,1fr)] items-center gap-x-4 gap-y-3 text-sm text-muted-foreground;
+}
+.how .key svg {
+  @apply block w-14;
+}
+.how .key b {
+  @apply mr-1 font-medium text-foreground;
+}
+
+/* ---- controls ---- */
+.how .pill,
+.how select,
+.how .field {
+  @apply h-7 cursor-pointer rounded-full bg-card/80 px-3 text-xs text-foreground shadow-xs transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-background/40;
+}
+.how .field {
+  @apply w-24 cursor-text;
+}
+.how .pill {
+  @apply shrink-0 whitespace-nowrap hover:bg-card dark:hover:bg-[oklch(0.32_0.012_70)];
+}
+.how .pill.icon {
+  @apply flex w-7 items-center justify-center px-0;
+}
+.how .pill.icon svg {
+  @apply size-3.5;
+}
+.how .pill.play {
+  @apply w-16 text-center;
+}
+.how .pill.primary {
+  @apply bg-primary text-primary-foreground hover:bg-primary/80 dark:bg-primary dark:hover:bg-primary/80;
+}
+.how .pill.raised {
+  @apply h-8 bg-card/90 px-4 text-sm font-medium shadow-sm hover:bg-muted dark:bg-muted/90;
+}
+/* The native arrow ignores padding and sits against the border, so selects
+   draw their own chevron from two diagonal strokes, inset from the edge. */
+.how select {
+  @apply min-w-0 appearance-none truncate pr-8;
+  background-image:
+    linear-gradient(45deg, transparent 41%, var(--mute) 41% 59%, transparent 59%),
+    linear-gradient(-45deg, transparent 41%, var(--mute) 41% 59%, transparent 59%);
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+  background-position:
+    calc(100% - 17px) 54%,
+    calc(100% - 12px) 54%;
+}
+.how select option {
+  @apply bg-popover text-popover-foreground;
+}
+.how label {
+  @apply flex min-w-0 items-center gap-3 text-sm text-muted-foreground;
+}
+.how label > span {
+  @apply w-8 shrink-0;
+}
+.how label select {
+  @apply flex-1;
+}
+/* The Slider component's 4px track and 12px thumb, on a native range.
+   explainer.js keeps --p at the value's share of the range. */
+.how input[type="range"] {
+  --p: 0%;
+  @apply h-7 min-w-0 flex-1 cursor-pointer appearance-none bg-transparent outline-none;
+}
+.how input[type="range"]::-webkit-slider-runnable-track {
+  @apply h-1 rounded-full;
+  background: linear-gradient(
+    to right,
+    var(--primary) var(--p),
+    color-mix(in oklab, var(--foreground) 10%, transparent) var(--p)
+  );
+}
+.how input[type="range"]::-moz-range-track {
+  @apply h-1 rounded-full;
+  background: linear-gradient(
+    to right,
+    var(--primary) var(--p),
+    color-mix(in oklab, var(--foreground) 10%, transparent) var(--p)
+  );
+}
+.how input[type="range"]::-webkit-slider-thumb {
+  @apply -mt-1 size-3 appearance-none rounded-full border border-ring bg-card ring-ring/50 transition-shadow;
+}
+.how input[type="range"]::-moz-range-thumb {
+  @apply size-3 rounded-full border border-ring bg-card ring-ring/50 transition-shadow;
+}
+.how input[type="range"]:hover::-webkit-slider-thumb,
+.how input[type="range"]:focus-visible::-webkit-slider-thumb {
+  @apply ring-3;
+}
+.how input[type="range"]:hover::-moz-range-thumb,
+.how input[type="range"]:focus-visible::-moz-range-thumb {
+  @apply ring-3;
+}
+.how .row {
+  @apply flex flex-wrap gap-2;
+}
+.how .ctl {
+  @apply flex flex-wrap items-center gap-2;
+}
+.how .ctl input[type="range"] {
+  @apply mx-1 basis-32;
+}
+.how .ctl .count {
+  @apply text-xs text-muted-foreground tabular-nums;
+}
+.how .segs {
+  @apply inline-flex max-w-full self-start rounded-full bg-card/80 p-0.5 shadow-xs max-sm:self-stretch dark:bg-background/40;
+}
+.how .segs button {
+  @apply cursor-pointer rounded-full px-3 py-1 text-xs text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 max-sm:flex-1 max-sm:px-1;
+}
+.how .segs button[aria-pressed="true"] {
+  @apply bg-primary text-primary-foreground;
+}
+
+/* ---- the live line at the top ---- */
+.how #hform {
+  @apply flex flex-col gap-3;
+}
+.how .line {
+  @apply flex items-center gap-2 px-4 pt-3;
+}
+.how #htext {
+  @apply h-10 min-w-0 flex-1 border-b border-current/15 bg-transparent px-0.5 text-base outline-none placeholder:text-muted-foreground focus-visible:border-current/30;
+}
+.how .options {
+  @apply grid gap-x-10 gap-y-3.5 border-t border-foreground/10 pt-3.5 sm:grid-cols-2;
+}
+.how .options .note {
+  @apply self-center;
+}
+
+/* ---- readouts ---- */
+.how .strip {
+  @apply flex items-end gap-0.5 overflow-x-auto;
+  scrollbar-width: thin;
+}
+.how .ch {
+  @apply grid min-w-4 flex-none justify-items-center;
+  grid-template-rows: 28px auto;
+}
+.how .ch b {
+  @apply block h-0 w-full self-end rounded-t-sm;
+  background: var(--red);
+  opacity: 0.85;
+}
+.how .ch i {
+  @apply rounded-sm px-0.5 font-mono text-sm not-italic;
+}
+.how .ch.pr i {
+  @apply text-muted-foreground;
+}
+.how .ch.on i {
+  background: var(--red);
+  @apply text-background;
+}
+.how .ch.end i {
+  @apply font-sans text-xs leading-5;
+}
+.how .ch.more {
+  @apply self-end px-1 text-sm text-muted-foreground;
+}
+.how .read {
+  @apply min-h-4 text-xs;
+}
+.how .read b {
+  @apply font-medium text-foreground;
+}
+.how .facts {
+  @apply flex flex-wrap gap-x-8 gap-y-2;
+}
+.how .facts:empty {
+  display: none;
+}
+.how .fact b {
+  @apply block font-heading text-lg font-semibold tracking-tight;
+}
+.how .fact span {
+  @apply block max-w-72 text-xs text-muted-foreground;
+}
+.how .cap {
+  @apply min-h-15 max-sm:min-h-25;
+}
+.how .scroll {
+  @apply overflow-x-auto;
+}
+.how table.rows {
+  @apply w-full border-collapse text-right;
+}
+.how table.rows th {
+  @apply px-3 py-1.5 text-xs font-medium text-muted-foreground;
+}
+.how table.rows td {
+  @apply border-t border-foreground/10 px-3 py-1 font-mono text-xs;
+}
+.how table.rows tr.now td {
+  @apply bg-foreground/5;
+}
+.how table.rows tr.lift td:last-child {
+  color: var(--red);
+}
+
+/* ---- the network ---- */
+.how .net {
+  @apply grid grid-cols-2 gap-4 sm:grid-cols-4;
+}
+.how .node {
+  @apply relative flex min-w-0 flex-col gap-2 rounded-xl bg-card p-3 shadow-xs;
+}
+.how .node:last-child {
+  grid-column: span 2;
+}
+.how .node h3 {
+  @apply text-sm;
+}
+.how .node p {
+  @apply text-xs;
+}
+.how .node .vis {
+  @apply flex h-24 items-end;
+}
+.how .node .xrow {
+  @apply flex-wrap content-center items-center gap-1;
+}
+.how .node canvas.g {
+  @apply size-24 rounded-sm;
+  image-rendering: pixelated;
+}
+.how .node .dims {
+  @apply font-mono text-xs text-foreground;
+}
+@media (width >= 40rem) {
+  .how .node:not(:last-child, :nth-child(4))::after {
+    content: "→";
+    @apply absolute top-3 -right-4 w-4 text-center text-xs leading-5 text-muted-foreground;
+  }
+}
+.how .xrow span {
+  @apply rounded-md bg-foreground/5 px-1.5 py-0.5 font-mono text-xs;
+}
+.how .xrow span.lift {
+  background: var(--red);
+  @apply text-background;
+}
+.how .win {
+  @apply gap-0.5;
+}
+.how .win div {
+  @apply grid h-full flex-1 justify-items-center;
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+.how .win b {
+  @apply w-full self-end rounded-t-xs;
+  background: var(--red);
+}
+.how .win i {
+  @apply font-mono text-xs text-muted-foreground not-italic;
+}
+.how .win div.on i {
+  @apply text-foreground;
+}
+.how .pis {
+  @apply flex h-20 items-end gap-0.5;
+}
+.how .pis b {
+  @apply min-h-px flex-1 rounded-t-xs;
+  background: var(--red);
+}
+.how .pis b.e {
+  @apply ml-1 bg-primary;
+}
+.how .wbars {
+  @apply grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground;
+}
+.how .wbars i {
+  @apply block h-2 rounded-full bg-primary;
+}
+.how .wbars em {
+  @apply text-right text-foreground tabular-nums not-italic;
+}
+
+/* ---- the mixture and the bias comparison ---- */
+.how .mix {
+  @apply grid gap-4 sm:grid-cols-[minmax(0,1fr)_11rem];
+}
+.how .side {
+  @apply flex flex-col gap-4;
+}
+.how .side input[type="range"] {
+  @apply w-full;
+}
+.how .eosbar {
+  @apply h-1 overflow-hidden rounded-full bg-foreground/10;
+}
+.how .eosbar i {
+  @apply block h-full w-0 bg-primary;
+}
+.how .grid4 figure {
+  @apply grid grid-cols-[4rem_minmax(0,1fr)] items-center border-t border-foreground/10 pl-4 first:border-t-0;
+}
+.how .grid4 figcaption {
+  @apply text-xs text-muted-foreground tabular-nums;
+}

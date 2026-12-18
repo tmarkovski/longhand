@@ -5,10 +5,12 @@ import BuildPage from "./BuildPage.js";
 // Lazy: the gallery inlines its prerendered vignette SVGs into the
 // bundle, and none of that belongs in the studio's first paint.
 const UsesPage = lazy(() => import("./UsesPage.js"));
+// Lazy too: the explainer runs its own copy of the Graves model.
+const HowPage = lazy(() => import("./HowPage.js"));
 
 /**
- * Three-page hash router: "" is the studio, "#/build" the developer
- * guide, "#/uses" the use-case gallery. Hash routing keeps GitHub Pages
+ * Four-page hash router: "" is the studio, "#/build" the developer
+ * guide, "#/uses" the use-case gallery, "#/how" the model explainer. Hash routing keeps GitHub Pages
  * happy (no 404 rewrites). The studio stays mounted (hidden) while the
  * other pages are open: the whole point of the guide link next to "use
  * in your app" is carrying a dialed-in take into an app, so navigating
@@ -30,15 +32,21 @@ export default function Root() {
 
   const onBuild = hash.startsWith("#/build");
   const onUses = hash.startsWith("#/uses");
+  const onHow = hash.startsWith("#/how");
   return (
     <>
-      <div hidden={onBuild || onUses}>
+      <div hidden={onBuild || onUses || onHow}>
         <App />
       </div>
       {onBuild && <BuildPage />}
       {onUses && (
         <Suspense fallback={null}>
           <UsesPage />
+        </Suspense>
+      )}
+      {onHow && (
+        <Suspense fallback={null}>
+          <HowPage />
         </Suspense>
       )}
     </>
