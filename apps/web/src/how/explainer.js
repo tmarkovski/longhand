@@ -323,7 +323,7 @@ function player(id, o) {
   p.show = () => {
     const n = p.len();
     rng.max = Math.max(0, n - 1); rng.value = Math.floor(p.t); fillRange(rng);
-    lab.textContent = n ? `step ${Math.floor(p.t) + 1} of ${n}` : '';
+    lab.innerHTML = n ? `step <b style="min-width:${String(n).length}ch">${Math.floor(p.t) + 1}</b> of ${n}` : '';
   };
   p.redraw = () => { const n = p.len(); if (n) { p.t = Math.min(p.t, n - 1); p.draw(Math.floor(p.t)); } p.show(); };
   p.reset = () => { p.t = reduce ? Math.max(0, p.len() - 1) : 0; p.wait = 0; p.drawn = -1; p.redraw(); };
@@ -793,7 +793,7 @@ function queueS8() {
     if (v !== s8ver) return;
     const c = await continueRun(f, o.text, o.bias, o.seed, () => live() && v === s8ver);
     if (v !== s8ver) return;
-    S8 = { f, c }; $('s8status').textContent = '';
+    S8 = { f, c }; $('s8status').textContent = ''; $('s8text').textContent = c.text;
     $('s8facts').innerHTML = `<div class="fact"><b>${f.recs.length}</b><span>steps to read “${esc(f.text)}”</span></div><div class="fact"><b>${f.diff.toFixed(5)}</b><span>largest difference between this reading and the 2,483 numbers longhand ships for style ${f.sample.id}</span></div>`;
     s8.reset();
   });
@@ -805,6 +805,7 @@ function drawS8(t) {
   const { f, c } = S8, nF = f.recs.length;
   if (!S8.b) { S8.b = bounds([...runPts(f), ...runPts(c)]); S8.fx = prefixMax([...f.recs.map((r) => r.ax), ...c.recs.map((r) => r.ax)]); }
   const T = cam(S8.b, w, h, 18, S8.fx[t]);
+  [...$('s8read').children].forEach((el, i) => el.classList.toggle('on', i === +(t >= nF)));
   drawInk(ctx, T, f, Math.min(t, nF - 1), { color: C.mute, width: 1.8, lifts: false, alpha: 0.8 });
   if (t >= nF) {
     const k = t - nF, r = c.recs[k];
@@ -812,12 +813,10 @@ function drawS8(t) {
     drawCloud(ctx, T, r, parseRaw(r.raw, c.bias));
     nib(ctx, T, r);
     s8strip(c, r);
-    $('s8read').innerHTML = `<b>writing</b> your text, step ${k + 1} of ${c.recs.length}. The full text it reads is “${esc(c.text)}”.`;
   } else {
     const r = f.recs[t];
     ctx.fillStyle = C.ink; ctx.beginPath(); dot(ctx, T.X(r.ax), T.Y(r.ay), 3.2); ctx.fill();
     s8strip(c, r);
-    $('s8read').innerHTML = `<b>reading</b> the recorded line, step ${t + 1} of ${nF}. Every input is the person’s own row.`;
   }
 }
 $('s8sample').addEventListener('change', queueS8);

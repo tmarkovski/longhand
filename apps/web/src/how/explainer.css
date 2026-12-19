@@ -217,6 +217,10 @@
 .how .ctl .count {
   @apply text-xs text-muted-foreground tabular-nums;
 }
+/* As wide as the last step's number, so the slider beside it keeps its size. */
+.how .ctl .count b {
+  @apply inline-block text-right font-normal;
+}
 .how .segs {
   @apply inline-flex max-w-full self-start rounded-full bg-card/80 p-0.5 shadow-xs max-sm:self-stretch dark:bg-background/40;
 }
@@ -303,6 +307,16 @@
 }
 .how .read b {
   @apply font-medium text-foreground;
+}
+/* Two sentences in one place: the hidden one still holds its height. */
+.how .either {
+  @apply grid;
+}
+.how .either > span {
+  @apply invisible [grid-area:1/1];
+}
+.how .either > .on {
+  @apply visible;
 }
 .how .facts {
   @apply flex flex-wrap gap-x-8 gap-y-2;
