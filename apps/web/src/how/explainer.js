@@ -364,6 +364,7 @@ function frame(now) {
 /* ================= hero ================= */
 let HERO = null, heroVer = 0;
 const heroStrip = makeStrip($('hstrip'));
+const heroNums = $('hread').querySelectorAll('dd'); // reading, lift chance, last move, next move
 const hp = player('hp', {
   el: $('hc'), len: () => (HERO ? HERO.recs.length : 0), rate: () => +$('hspeed').value, ready: () => HERO && HERO.done, hold: 2.5,
   draw: (t) => drawHero(t),
@@ -381,7 +382,9 @@ function drawHero(t) {
   heroStrip(HERO, r);
   const ch = HERO.text[r.am] ?? 'end';
   const q = parseRaw(r.raw, HERO.bias);
-  $('hread').innerHTML = `reading <b>${ch === ' ' ? 'a space' : ch === 'end' ? 'the end' : `“${esc(ch)}”`}</b> · last move <b class="mono">(${num(r.x[0])}, ${num(r.x[1])})</b> · next move <b class="mono">(${num(r.out[0])}, ${num(r.out[1])})</b> · chance the pen lifts <b>${(q.eos * 100).toFixed(0)}%</b>`;
+  const move = ([x, y]) => `${num(x)}, ${num(y).padStart(5)}`;
+  [ch === ' ' ? 'a space' : ch === 'end' ? 'the end' : `“${ch}”`, `${(q.eos * 100).toFixed(0)}%`, move(r.x), move(r.out)]
+    .forEach((v, i) => { heroNums[i].textContent = v; });
 }
 function heroOpts() {
   const v = $('hstyle').value;
@@ -693,6 +696,7 @@ $('s5bias').addEventListener('input', () => { fillRange($('s5bias')); $('s5bv').
 /* ================= 6. training ================= */
 const FORCED = new Map();
 let S6 = null, s6ver = 0;
+const s6nums = $('s6read').querySelectorAll('dd'); // loss, pen lifts
 const s6 = player('s6', { el: $('s6c'), len: () => (S6 ? S6.recs.length - 1 : 0), rate: () => 40, draw: (t) => drawS6(t) });
 function getForced(id, alive) {
   if (!FORCED.has(id)) FORCED.set(id, forcedRun(SAMPLES[id], alive).catch((e) => { FORCED.delete(id); throw e; }));
@@ -751,7 +755,7 @@ function drawS6(t) {
   L.ctx.stroke();
   L.ctx.strokeStyle = C.ink; L.ctx.lineWidth = 1.5; L.ctx.beginPath(); L.ctx.moveTo(X(t), 0); L.ctx.lineTo(X(t), L.h); L.ctx.stroke();
   L.ctx.fillStyle = C.mute; L.ctx.font = SANS; L.ctx.fillText('loss per step (the line marks 0)', 12, 16);
-  $('s6read').innerHTML = `The person’s next point is the blue dot. Its loss is <b>${num(r.nll)}</b>${r.ne === 1 ? ', and the pen lifts after it' : ''}.`;
+  s6nums[0].textContent = num(r.nll); s6nums[1].textContent = r.ne === 1 ? 'yes' : 'no';
 }
 $('s6sample').addEventListener('change', () => setS6(+$('s6sample').value));
 

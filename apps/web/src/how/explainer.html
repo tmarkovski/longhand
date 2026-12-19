@@ -19,8 +19,13 @@
     <div class="line"><input type="text" id="htext" value="hello there" maxlength="40" aria-label="text to write" placeholder="type your text…" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="pill raised" type="submit">write</button></div>
     <div class="stage"><canvas id="hc" aria-label="the model writing the text one step at a time"></canvas><div class="status" id="hstatus">loading the model…</div></div>
    </div>
-   <div class="strip" id="hstrip" aria-label="how much attention each letter gets"></div>
-   <p class="read" id="hread" aria-live="off"></p>
+   <div class="readout">
+    <div class="strip" id="hstrip" aria-label="how much attention each letter gets"></div>
+    <div class="nums" id="hread" aria-live="off">
+     <dl><dt>reading</dt><dd></dd><dt>lift chance</dt><dd></dd></dl>
+     <dl><dt>last move</dt><dd class="mono"></dd><dt>next move</dt><dd class="mono"></dd></dl>
+    </div>
+   </div>
    <div class="ctl" data-p="hp"><select id="hspeed" aria-label="playback speed"><option value="15">slow</option><option value="40" selected>normal</option><option value="125">studio pace</option></select></div>
    <div class="options">
     <label><span>style</span><select id="hstyle"><option value="">freehand</option></select></label>
@@ -147,10 +152,13 @@
  <p class="eq">loss = Σ<sub>t</sub> −log Σ<sub>j</sub> π<sub>j</sub> 𝒩(x<sub>t+1</sub> | μ<sub>j</sub>, σ<sub>j</sub>, ρ<sub>j</sub>) − log(e<sub>t</sub> or 1 − e<sub>t</sub>)</p>
  <p>The first part scores the position and the second scores the pen lift. Graves brought the loss down with RMSprop and clipped gradients. These weights were trained once, by sjvasquez/handwriting-synthesis on IAM-OnDB, and longhand only ships the result.</p>
  <div class="card">
-  <div><h3>scoring the model on a real line</h3><p>The ink is what the person wrote. The red glow is where the model expected the pen, added up over every step. The graph underneath is the loss at each step: low inside strokes, with spikes at pen lifts.</p></div>
+  <div><h3>scoring the model on a real line</h3><p>The ink is what the person wrote, and the blue dot is their next point. The red glow is where the model expected the pen, added up over every step. The graph underneath is the loss at each step: low inside strokes, with spikes at pen lifts.</p></div>
   <label><span>line</span><select id="s6sample"></select></label>
   <div class="paper"><div class="stage"><canvas id="s6c" aria-label="predicted densities over a recorded line"></canvas><div class="status" id="s6status"></div></div><canvas id="s6l" aria-label="loss per step"></canvas></div>
-  <p class="read" id="s6read"></p>
+  <div class="nums" id="s6read">
+   <dl><dt>loss at this step</dt><dd></dd></dl>
+   <dl><dt>pen lifts after</dt><dd></dd></dl>
+  </div>
   <div class="ctl" data-p="s6"></div>
   <div class="facts" id="s6facts"></div>
  </div>

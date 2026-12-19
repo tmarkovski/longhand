@@ -245,8 +245,32 @@
 }
 
 /* ---- readouts ---- */
+/* The letters with the step's numbers beside them, or under them on a phone.
+   The value columns have fixed widths, so nothing moves as the numbers change. */
+.how .readout {
+  @apply flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between sm:gap-8;
+}
+.how .readout .strip {
+  @apply min-h-12 min-w-0;
+}
+.how .nums {
+  @apply flex flex-none flex-wrap justify-between gap-x-4 gap-y-1 text-xs sm:justify-start sm:gap-x-8;
+}
+.how .nums dl {
+  @apply grid grid-cols-[auto_auto] gap-x-2 gap-y-1;
+}
+.how .nums dt {
+  @apply text-muted-foreground;
+}
+.how .nums dd {
+  @apply h-4 w-11 text-right font-medium whitespace-pre text-foreground tabular-nums;
+}
+.how .nums dd.mono {
+  @apply w-[13ch];
+}
+/* Positioned so the strip can scroll to a letter by its offset. */
 .how .strip {
-  @apply flex items-end gap-0.5 overflow-x-auto;
+  @apply relative flex items-end gap-0.5 overflow-x-auto;
   scrollbar-width: thin;
 }
 .how .ch {
@@ -299,7 +323,7 @@
   @apply overflow-x-auto;
 }
 .how table.rows {
-  @apply w-full border-collapse text-right;
+  @apply w-full table-fixed border-collapse text-right;
 }
 .how table.rows th {
   @apply px-3 py-1.5 text-xs font-medium text-muted-foreground;
